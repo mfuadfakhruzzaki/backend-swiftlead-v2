@@ -170,14 +170,6 @@ k6 run loadtest/stress_test.js
 
 ---
 
-## 🔐 Security Best Practices
-
-- Never commit `.env` or `.env.production` files containing live secrets.
-- Always replace default passwords (`JWT_SECRET`, `DB_PASSWORD`, `MINIO_SECRET_KEY`) before running in production.
-- Use TLS/SSL for MQTT broker connections (`8883`) in production environments.
-
----
-
 ## 📄 License & Copyright
 
 Copyright (c) 2026 Muhammad Fuad Fakhruzzaki. All Rights Reserved.
