@@ -1,177 +1,243 @@
+<div align="center">
+
 # 🏗️ SwiftLead Backend (v2)
+### Autonomous Microclimate Regulation & Industrial ERP for Smart Swiftlet Houses (*Rumah Burung Walet*)
 
-[![Go Version](https://img.shields.io/badge/Go-1.24-00ADD8?style=flat&logo=go)](https://golang.org)
-[![License](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
-[![Docker](https://img.shields.io/badge/Docker-Enabled-2496ED?style=flat&logo=docker)](https://www.docker.com)
-[![TimescaleDB](https://img.shields.io/badge/TimescaleDB-PostgreSQL-FDB515?style=flat&logo=postgresql)](https://www.timescale.com)
-[![MQTT](https://img.shields.io/badge/MQTT-Mosquitto-660066?style=flat&logo=eclipsemosquitto)](https://mosquitto.org)
-[![Prometheus](https://img.shields.io/badge/Metrics-Prometheus-E6522C?style=flat&logo=prometheus)](https://prometheus.io)
-[![Grafana](https://img.shields.io/badge/Dashboard-Grafana-F46800?style=flat&logo=grafana)](https://grafana.com)
+[![Go Version](https://img.shields.io/badge/Go-1.24-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://golang.org)
+[![PostgreSQL](https://img.shields.io/badge/TimescaleDB-PostgreSQL_16-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.timescale.com)
+[![MQTT](https://img.shields.io/badge/MQTT-Mosquitto_2.0-660066?style=for-the-badge&logo=eclipsemosquitto&logoColor=white)](https://mosquitto.org)
+[![Docker](https://img.shields.io/badge/Docker-Compose_Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com)
+[![Prometheus](https://img.shields.io/badge/Prometheus-Monitoring-E6522C?style=for-the-badge&logo=prometheus&logoColor=white)](https://prometheus.io)
+[![Grafana](https://img.shields.io/badge/Grafana-Dashboards-F46800?style=for-the-badge&logo=grafana&logoColor=white)](https://grafana.com)
 
-**SwiftLead Backend** is a high-performance, modular IoT and ERP backend built with Go for Smart Swiftlet House (*Rumah Burung Walet* / RBW) management and automation. It combines real-time IoT telemetry ingestion, automated environmental control (pumps, audio tweeters, mist sprayers), AI-driven decision pipelines, ERP operational records (harvests, finances, maintenance service requests), and real-time WebSocket client updates.
+<p align="center">
+  <a href="#-the-problem--domain-context">Why SwiftLead?</a> •
+  <a href="#-architecture--data-flow">Architecture</a> •
+  <a href="#-engineering-highlights">Engineering Highlights</a> •
+  <a href="#-project-structure">Project Structure</a> •
+  <a href="#-quick-start">Quick Start</a> •
+  <a href="#-api--telemetry-spec">Telemetry Spec</a>
+</p>
 
----
-
-## 🌟 Key Features
-
-- **📡 IoT Telemetry & Control (MQTT + TLS)**
-  - Ingestion of environmental sensor data (temperature, relative humidity, ammonia/NH3, RSSI).
-  - Actuation control for misting pumps (manual override, duration timer, autonomous mode).
-  - Multi-channel audio control (LMB, internal tweeters, pull audio).
-- **⚡ Real-time Data Streaming (WebSockets)**
-  - Broadcasts real-time telemetry updates and system alerts to authenticated frontend clients.
-- **🤖 AI Engine Integration**
-  - Real-time sensor anomaly detection.
-  - Swiftlet nest quality grade prediction.
-  - Automated microclimate regulation decisions.
-- **💼 Comprehensive Swiftlet House ERP**
-  - Multi-RBW, floor, and node hierarchy management.
-  - Harvest recording, grading, and historical statistics.
-  - Financial statements, income/expense tracking, and transaction categories.
-  - Service requests and maintenance tracking.
-- **🔒 Secure Authentication & Role-Based Access Control**
-  - JWT authentication with secure password hashing (bcrypt).
-  - Role separation: `admin`, `technician`, and `farmer`.
-- **📊 Observability & Monitoring**
-  - Prometheus metrics instrumentation.
-  - Pre-provisioned Grafana dashboards with CPU, memory, and IoT throughput metrics.
+</div>
 
 ---
 
-## 🏛️ Architecture Overview
+## 🎯 The Problem & Domain Context
+
+Sarang Burung Walet (*Edible Bird's Nest*) adalah komoditas bernilai tinggi dengan tantangan operasional yang sangat sensitif:
+- **Mikroklimat Kritis:** Burung walet hanya bersarang optimal pada suhu ketat **26°C – 29°C** dan kelembaban **85% – 95% RH**. Deviasi kecil dapat menyebabkan anakan mati atau walet migrasi.
+- **Bahaya Gas Toksik:** Penumpukan kotoran walet menghasilkan gas **Amonia ($NH_3$)** pekat yang merusak kualitas sarang dan mengusir koloni jika melebihi ambang batas.
+- **Pencatatan Panen & Finansial Manual:** Risiko kebocoran hasil panen (*shrinkage*), grading kualitas sarang yang inkonsisten, dan ketiadaan riwayat terpadu antar lantai/gedung RBW.
+
+**SwiftLead v2** hadir sebagai backend terintegrasi: menggabungkan **closed-loop IoT ingestion**, **otomasi aktuator berbasis sensor**, serta **sistem ERP komprehensif** dalam satu arsitektur Go yang tangguh dan terukur.
+
+---
+
+## 🏛️ Architecture & Data Flow
+
+Sistem mengadopsi pola *decoupled asynchronous pipeline*: data sensor diterima via MQTT Broker, diproses oleh background worker Go, disimpan ke TimescaleDB (time-series) & PostgreSQL (relasional), dan di-broadcast secara real-time ke web dashboard via WebSocket.
 
 ```mermaid
-graph TD
-    subgraph "IoT Edge Layer"
-        Node1["Gateway ESP32 Node"] -->|"MQTT / TLS"| Mosquitto["Mosquitto Broker"]
-        Node2["Sensor / Actuator Node"] -->|"MQTT / TLS"| Mosquitto
+flowchart TD
+    subgraph Edge["📡 IoT Edge Layer (ESP32)"]
+        S1["🌡️ Sensor Node (DHT22 / SHT31 / MQ-137)"]
+        A1["⚡ Actuator Node (Misting Pumps / Tweeters)"]
     end
 
-    subgraph "Backend Core"
-        Mosquitto -->|"Telemetry Ingestion"| GoAPI["SwiftLead Go Backend API"]
-        GoAPI -->|"Pub/Sub Control"| Mosquitto
-        GoAPI -->|"Relational & Time-Series"| DB[("PostgreSQL + TimescaleDB")]
-        GoAPI -->|"Object Storage"| MinIO[("MinIO S3")]
-        GoAPI -->|"Inference & Anomaly"| AIEngine["AI Engine Service"]
+    subgraph Broker["🔒 Message Broker"]
+        MQTT["Mosquitto MQTT Broker (TLS / mTLS)"]
     end
 
-    subgraph "Client & Observability"
-        GoAPI -->|"WebSocket Stream"| WebClient["Web / Mobile Dashboard"]
-        GoAPI -->|"REST API HTTPS"| WebClient
-        GoAPI -->|"Metrics Endpoint"| Prometheus["Prometheus"]
-        Prometheus --> Grafana["Grafana Dashboard"]
+    subgraph Core["⚙️ SwiftLead Core Backend (Go 1.24)"]
+        Ingest["MQTT Ingest Worker"]
+        Decision["Closed-Loop Decision & AI Engine"]
+        API["REST HTTP / WebSocket Server"]
+        WSHub["WebSocket Client Hub"]
     end
+
+    subgraph Storage["💾 Persistence Layer"]
+        TSDB[("TimescaleDB\n(Hypertables: Sensor Telemetry)")]
+        PG[("PostgreSQL\n(RBW, ERP, Users, Audit)")]
+        MinIO[("MinIO S3\n(Photos & Nest Inspection)")]
+    end
+
+    subgraph Clients["💻 Presentation & Observability"]
+        Web["Web / Mobile Dashboard"]
+        Prom["Prometheus Scraper"]
+        Graf["Grafana Telemetry Dashboard"]
+    end
+
+    %% Flow links
+    S1 -->|"Telemetry (JSON / TLS)"| MQTT
+    MQTT -->|"Subscribe: telemetry/+" | Ingest
+    Ingest -->|"Batch Insert"| TSDB
+    Ingest --> Decision
+    Decision -->|"Actuation Command"| MQTT
+    MQTT -->|"Relay Trigger"| A1
+
+    Decision -->|"Broadcast Alert"| WSHub
+    WSHub -->|"WebSocket Stream"| Web
+    API <-->|"REST API"| PG
+    API <-->|"Attachment Storage"| MinIO
+    Web <-->|"HTTPS"| API
+
+    Core -.->|"Expose /metrics"| Prom
+    Prom --> Graf
 ```
 
 ---
 
-## 🛠️ Tech Stack
+## 💡 Engineering Highlights
 
-- **Core Runtime:** [Go 1.24](https://go.dev/)
-- **Database:** [PostgreSQL 16](https://www.postgresql.org/) with [TimescaleDB](https://www.timescale.com/) extension
-- **Message Broker:** [Eclipse Mosquitto 2.0](https://mosquitto.org/)
-- **Object Storage:** [MinIO](https://min.io/) (S3-compatible)
-- **Monitoring:** [Prometheus](https://prometheus.io/) & [Grafana 10](https://grafana.com/)
-- **Reverse Proxy / Container:** [Docker](https://www.docker.com/), [Docker Compose](https://docs.docker.com/compose/), Traefik / Nginx
+### 1. High-Throughput Time-Series Engine (TimescaleDB)
+- Data telemetri jutaan titik sensor dikonversi ke **TimescaleDB Hypertables** dengan partisi waktu otomatis.
+- Dilengkapi **Retention Policy** (30 hari raw data, otomatis di-*downsample* ke agregasi per jam untuk analisis historis jangka panjang tanpa degradasi performa query).
+
+### 2. Resilient Ingestion & Concurrency di Go
+- Pemisahan *MQTT Ingestion Worker* dan *Database Writer* menggunakan Go Channels ter-buffer (*producer-consumer pattern*) untuk meredam lonjakan (*traffic burst*) dari ratusan sensor node.
+- WebSocket Hub dirancang non-blocking dengan mekanisme *client heartbeat (ping/pong)* dan auto-unregister untuk mencegah *goroutine leak*.
+
+### 3. Fail-Safe Closed-Loop Actuation
+- Logika kendali pompa pengabut (*misting pump*) dilengkapi *software deadband safety* dan batasan durasi aktif maksimum untuk mencegah *flooding* jika koneksi sensor mendadak terputus.
+
+### 4. Enterprise-Grade Observability
+- Native instrumentasi **Prometheus** untuk melacak latensi handler, laju pesan MQTT masuk, memori runtime Go, dan koneksi WebSocket aktif.
+- Dashboard **Grafana** *pre-provisioned* siap pakai dalam satu perintah Docker Compose.
 
 ---
 
-## 🚀 Getting Started
+## 📂 Project Structure
 
-### Prerequisites
+Mengikuti standar tata letak Go modern (**Standard Go Project Layout**):
 
-- [Go](https://go.dev/dl/) 1.24 or later (for local Go development)
+```text
+backend-swiftlead-v2/
+├── cmd/
+│   ├── api/                 # Entrypoint utama server REST & WebSocket
+│   └── seed/                # Seeder database untuk development & testing
+├── internal/
+│   ├── ai/                  # Logika deteksi anomali sensor & grading sarang
+│   ├── app/                 # Lifecycle aplikasi, bootstrapping, & graceful shutdown
+│   ├── auth/                # JWT claim parser, role verification, bcrypt hashing
+│   ├── config/              # Manajemen env & konfigurasi sistem
+│   ├── db/
+│   │   └── migrations/      # Migrasi database PostgreSQL + TimescaleDB
+│   ├── handlers/            # HTTP controller & handler REST API
+│   ├── metrics/             # Metrik exporter Prometheus
+│   ├── models/              # Domain entities, struct data, & validation tags
+│   ├── mqtt/                # Client Mosquitto, topic subscribers, & publisher
+│   ├── repository/          # Layer akses data (database queries & hypertables)
+│   ├── router/              # Definisi route HTTP & middleware pipeline
+│   ├── services/            # Core business logic (ERP, telemetry analysis, actuation)
+│   ├── storage/             # Client adapter MinIO S3
+│   └── websocket/           # WebSocket hub & client connection pool
+├── pkg/                     # Library bersama (logger, standard response, validator)
+├── docker/                  # Konfigurasi Mosquitto, Grafana, Nginx, & Prometheus
+├── loadtest/                # Stress & endurance test scripts (k6)
+├── docker-compose.yml       # Stack infrastruktur lengkap
+└── Makefile                 # Shortcut automasi build, run, test, & migrations
+```
+
+---
+
+## 📡 Telemetry & Communication Spec
+
+### Ingest Payload (MQTT)
+Node ESP32 mempublikasikan data berkala ke topik `swiftlead/rbw/{rbw_id}/node/{node_id}/telemetry`:
+
+```json
+{
+  "timestamp": 1740000000,
+  "node_id": "NODE-RBW01-FL02-01",
+  "sensors": {
+    "temperature": 27.4,
+    "humidity": 89.2,
+    "ammonia_ppm": 2.1,
+    "battery_v": 4.12,
+    "rssi": -68
+  }
+}
+```
+
+### Real-Time Event Stream (WebSocket)
+Klien web/mobile mendengarkan stream event di `ws://localhost:8080/api/v1/ws`:
+
+```json
+{
+  "event": "TELEMETRY_ALERT",
+  "rbw_id": "RBW-001",
+  "severity": "WARNING",
+  "message": "High ammonia level detected on Floor 2",
+  "reading": { "ammonia_ppm": 12.8, "threshold": 10.0 },
+  "action_taken": "TRIGGER_EXHAUST_FAN"
+}
+```
+
+---
+
+## 🚀 Quick Start
+
+### 1. Prerequisites
 - [Docker](https://docs.docker.com/get-docker/) & [Docker Compose](https://docs.docker.com/compose/install/)
-- `make` (optional, for Make commands)
+- [Go 1.24+](https://go.dev/dl/) *(opsional, untuk local bare-metal run)*
 
----
-
-### Option 1: Quick Start with Docker Compose (Recommended)
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/mfuadfakhruzzaki/backend-swiftlead-v2.git
-   cd backend-swiftlead-v2
-   ```
-
-2. **Start all services:**
-   ```bash
-   make docker-up
-   # or: docker-compose up -d
-   ```
-
-3. **Verify Health:**
-   ```bash
-   curl http://localhost:8080/health
-   ```
-
----
-
-### Option 2: Local Go Development (Bare Metal)
-
-1. **Start infrastructure dependencies (DB, MinIO, Mosquitto):**
-   ```bash
-   docker-compose up -d db minio mosquitto prometheus grafana
-   ```
-
-2. **Run database migrations:**
-   ```bash
-   go run ./cmd/api -migrate
-   ```
-
-3. **Run the backend:**
-   ```bash
-   make run
-   # or with live reload: make dev (requires air)
-   ```
-
----
-
-## 🔌 Default Endpoints & Ports
-
-| Service | Port | Default URL | Description |
-| :--- | :--- | :--- | :--- |
-| **REST API** | `8080` | `http://localhost:8080` | Core API & Health |
-| **WebSocket** | `8080` | `ws://localhost:8080/api/v1/ws` | Real-time Telemetry Stream |
-| **PostgreSQL** | `5432` | `localhost:5432` | TimescaleDB |
-| **Mosquitto MQTT** | `1883` / `8883` | `tcp://localhost:1883` | MQTT Broker (TCP / TLS) |
-| **MinIO Console** | `9001` | `http://localhost:9001` | S3 Storage Dashboard (`minioadmin` / `minioadmin`) |
-| **Prometheus** | `9090` | `http://localhost:9090` | Metrics Scraper |
-| **Grafana** | `3000` | `http://localhost:3000` | Analytics UI (`admin` / `swiftlet_admin`) |
-
----
-
-## 🧪 Testing & Verification
-
-Run automated test suites:
+### 2. Jalankan Seluruh Stack (One-Liner)
 ```bash
-# Run unit & integration tests
+git clone https://github.com/mfuadfakhruzzaki/backend-swiftlead-v2.git
+cd backend-swiftlead-v2
+
+# Jalankan semua service (DB, TimescaleDB, MQTT, MinIO, Grafana, API)
+make docker-up
+```
+
+### 3. Verifikasi Status
+```bash
+curl http://localhost:8080/health
+# Response: {"status":"healthy","uptime":"..."}
+```
+
+---
+
+## 🔌 Default Services & Ports
+
+| Layanan | Port | Default URL | Kredensial Bawaan |
+| :--- | :---: | :--- | :--- |
+| **REST API Server** | `8080` | `http://localhost:8080` | - |
+| **WebSocket Stream** | `8080` | `ws://localhost:8080/api/v1/ws` | JWT Bearer Token |
+| **TimescaleDB / PG** | `5432` | `localhost:5432` | `postgres` / `postgres` |
+| **Mosquitto MQTT** | `1883` | `tcp://localhost:1883` | Configured via TLS/Users |
+| **Grafana Dashboard** | `3000` | `http://localhost:3000` | `admin` / `swiftlet_admin` |
+| **Prometheus Metrics**| `9090` | `http://localhost:9090` | - |
+| **MinIO Console** | `9001` | `http://localhost:9001` | `minioadmin` / `minioadmin` |
+
+---
+
+## 🧪 Testing & Quality Assurance
+
+```bash
+# Jalankan unit & integration test
 make test
 
-# Run tests with race detection
+# Deteksi race conditions pada concurrency goroutine
 make test-race
 
-# Generate HTML coverage report
-make cover
-```
-
-Load and stress test with [k6](https://k6.io/):
-```bash
+# Uji ketahanan beban tinggi menggunakan k6
 k6 run loadtest/stress_test.js
 ```
 
 ---
 
-## 📚 Documentation & Guides
+## 📚 Technical Documentation
 
-- 📖 **[API Documentation](API_DOCUMENTATION.md)** — Complete reference for all REST and WebSocket endpoints.
-- 📡 **[MQTT Hardware Guide](MQTT_HARDWARE_GUIDE.md)** — Topic structures, payload schemas, and ESP32 firmware integration examples.
-- 📮 **[Postman Collection](SwiftLead_v2.postman_collection.json)** & **[Environment](SwiftLead_v2.postman_environment.json)** — Ready-to-import Postman workspace.
+- 📖 **[API Documentation](API_DOCUMENTATION.md)** — Spesifikasi endpoint HTTP & WebSocket auth.
+- 📡 **[MQTT Hardware Guide](MQTT_HARDWARE_GUIDE.md)** — Skema topic MQTT & contoh firmware ESP32.
+- 📮 **[Postman Collection](SwiftLead_v2.postman_collection.json)** & **[Environment](SwiftLead_v2.postman_environment.json)** — Workspace Postman siap import.
 
 ---
 
-## 📄 License & Copyright
+## 📄 License & Attribution
 
-Copyright (c) 2026 Muhammad Fuad Fakhruzzaki. All Rights Reserved.
+Copyright (c) 2026 **Muhammad Fuad Fakhruzzaki**. All Rights Reserved.
 
-This repository is **proprietary** and made publicly visible strictly for portfolio, showcase, and evaluation purposes. Unauthorized copying, distribution, modification, or commercial use of this codebase is strictly prohibited. See the [LICENSE](LICENSE) file for details.
+Repositori ini bersifat **proprietary** dan ditampilkan ke publik secara khusus untuk keperluan **portofolio teknis dan evaluasi showcase**. Dilarang mendistribusikan, memodifikasi, atau menggunakan basis kode ini untuk tujuan komersial tanpa izin tertulis.
