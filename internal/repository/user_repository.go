@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/lib/pq"
+
 	"github.com/swiftlead/backend-swiftlet/internal/models"
 )
 
@@ -171,20 +173,8 @@ func (r *userRepository) List(ctx context.Context, role string, limit, offset in
 	return users, total, rows.Err()
 }
 
-// Helper function to check for unique constraint violation
+// PostgreSQL unique_violation; do not depend on server language or error text.
 func isUniqueViolation(err error) bool {
-	return err != nil && (contains(err.Error(), "duplicate key") || contains(err.Error(), "unique constraint"))
-}
-
-func contains(s, substr string) bool {
-	return len(s) >= len(substr) && (s == substr || len(s) > 0 && containsImpl(s, substr))
-}
-
-func containsImpl(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
-	}
-	return false
+	var failure *pq.Error
+	return errors.As(err, &failure) && failure.Code == "23505"
 }

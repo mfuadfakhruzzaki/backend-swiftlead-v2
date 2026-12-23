@@ -91,6 +91,10 @@ func (h *SensorHandler) GetReadings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if !from.IsZero() && !to.IsZero() && from.After(to) {
+		response.BadRequest(w, "from must not exceed to")
+		return
+	}
 	_, limit := getPagination(r)
 
 	readings, err := h.telemetryService.GetReadings(r.Context(), sensorID, from, to, limit)
@@ -106,12 +110,16 @@ func (h *SensorHandler) GetReadings(w http.ResponseWriter, r *http.Request) {
 func (h *SensorHandler) CreateReading(w http.ResponseWriter, r *http.Request) {
 	sensorID := chi.URLParam(r, "sensor_id")
 
-	var req models.CreateSensorReadingRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var input struct {
+		Value      *float64  `json:"value"`
+		RecordedAt time.Time `json:"recorded_at"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Value == nil {
 		response.BadRequest(w, "Invalid request body")
 		return
 	}
 
+	req := models.CreateSensorReadingRequest{Value: *input.Value, RecordedAt: input.RecordedAt}
 	reading, err := h.telemetryService.CreateReading(r.Context(), sensorID, &req)
 	if err != nil {
 		response.InternalError(w, "Failed to create reading")

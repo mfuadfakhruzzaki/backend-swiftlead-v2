@@ -24,7 +24,8 @@ func NewClient(baseURL string, timeout int, enabled bool) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
 		httpClient: &http.Client{
-			Timeout: time.Duration(timeout) * time.Second,
+			Timeout:       time.Duration(timeout) * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		enabled: enabled,
 	}
@@ -368,7 +369,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body interf
 		return nil, err
 	}
 
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		resp.Body.Close()
 		return nil, fmt.Errorf("AI Engine returned status %d", resp.StatusCode)
 	}

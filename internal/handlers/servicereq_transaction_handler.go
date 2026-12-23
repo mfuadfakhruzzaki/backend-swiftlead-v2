@@ -16,11 +16,12 @@ import (
 
 // ServiceRequestHandler handles service request endpoints
 type ServiceRequestHandler struct {
+	access    SiteAccess
 	srService *services.ServiceRequestService
 }
 
-func NewServiceRequestHandler(srService *services.ServiceRequestService) *ServiceRequestHandler {
-	return &ServiceRequestHandler{srService: srService}
+func NewServiceRequestHandler(srService *services.ServiceRequestService, access SiteAccess) *ServiceRequestHandler {
+	return &ServiceRequestHandler{access: access, srService: srService}
 }
 
 // List handles GET /service-requests
@@ -65,6 +66,9 @@ func (h *ServiceRequestHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.access.allow(w, r, req.RBWID, req.NodeID) {
+		return
+	}
 	sr, err := h.srService.Create(r.Context(), claims.UserID, &req)
 	if err != nil {
 		response.InternalError(w, "Failed to create service request")
@@ -80,6 +84,10 @@ func (h *ServiceRequestHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 	sr, err := h.srService.GetByID(r.Context(), id)
 	if err != nil {
+		if err == services.ErrServiceAccess {
+			response.Forbidden(w, "Service request change denied")
+			return
+		}
 		if err == repository.ErrServiceRequestNotFound {
 			response.NotFound(w, "Service request not found")
 		} else {
@@ -104,6 +112,10 @@ func (h *ServiceRequestHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	sr, err := h.srService.Update(r.Context(), id, &req, claims.UserID, claims.Role)
 	if err != nil {
+		if err == services.ErrServiceAccess {
+			response.Forbidden(w, "Service request change denied")
+			return
+		}
 		if err == repository.ErrServiceRequestNotFound {
 			response.NotFound(w, "Service request not found")
 		} else {
@@ -117,11 +129,12 @@ func (h *ServiceRequestHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 // TransactionHandler handles transaction endpoints
 type TransactionHandler struct {
+	access    SiteAccess
 	txService *services.TransactionService
 }
 
-func NewTransactionHandler(txService *services.TransactionService) *TransactionHandler {
-	return &TransactionHandler{txService: txService}
+func NewTransactionHandler(txService *services.TransactionService, access SiteAccess) *TransactionHandler {
+	return &TransactionHandler{access: access, txService: txService}
 }
 
 // ListByRBW handles GET /rbw/{rbw_id}/transactions
@@ -153,6 +166,9 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.access.allow(w, r, req.RBWID, nil) {
+		return
+	}
 	tx, err := h.txService.Create(r.Context(), claims.UserID, &req)
 	if err != nil {
 		response.InternalError(w, "Failed to create transaction")
@@ -289,6 +305,9 @@ func (h *TransactionHandler) GenerateStatement(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	if !h.access.allow(w, r, req.RBWID, nil) {
+		return
+	}
 	startDate, err := time.Parse("2006-01-02", req.StartDate)
 	if err != nil {
 		response.BadRequest(w, "Invalid start_date format, use YYYY-MM-DD")

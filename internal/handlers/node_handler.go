@@ -68,6 +68,10 @@ func (h *NodeHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	node, err := h.nodeService.Create(r.Context(), rbwID, &req)
 	if err != nil {
+		if err == repository.ErrNodeConflict {
+			response.Conflict(w, err.Error())
+			return
+		}
 		response.InternalError(w, "Failed to create node")
 		return
 	}
@@ -107,6 +111,10 @@ func (h *NodeHandler) Update(w http.ResponseWriter, r *http.Request) {
 		if err == repository.ErrNodeNotFound {
 			response.NotFound(w, "Node not found")
 		} else {
+			if err == repository.ErrNodeConflict {
+				response.Conflict(w, err.Error())
+				return
+			}
 			response.InternalError(w, "Failed to update node")
 		}
 		return

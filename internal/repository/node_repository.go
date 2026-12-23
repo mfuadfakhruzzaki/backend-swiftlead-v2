@@ -12,6 +12,7 @@ import (
 )
 
 var (
+	ErrNodeConflict = errors.New("duplicate node code or active UID")
 	ErrNodeNotFound = errors.New("node not found")
 )
 
@@ -59,6 +60,9 @@ func (r *nodeRepository) Create(ctx context.Context, node *models.Node) error {
 		node.HasAudio, node.HasPump,
 	).Scan(&node.ID, &node.StatusNode, &node.PumpAutoMode, &node.CreatedAt, &node.UpdatedAt)
 
+	if isUniqueViolation(err) {
+		return ErrNodeConflict
+	}
 	return err
 }
 
@@ -93,7 +97,7 @@ func (r *nodeRepository) GetByESP32UID(ctx context.Context, esp32UID string) (*m
 		SELECT id, rbw_id, node_type, node_code, esp32_uid, status_node, last_seen,
 		       has_audio, state_audio_lmb, state_audio_nest, has_pump, state_pump,
 		       pump_auto_mode, installed_at, uninstalled_at, created_at, updated_at
-		FROM nodes 
+		FROM nodes
 		WHERE UPPER(REPLACE(esp32_uid, ':', '')) = UPPER($1) AND uninstalled_at IS NULL
 	`
 	node := &models.Node{}
@@ -124,6 +128,9 @@ func (r *nodeRepository) Update(ctx context.Context, node *models.Node) error {
 	).Scan(&node.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return ErrNodeNotFound
+	}
+	if isUniqueViolation(err) {
+		return ErrNodeConflict
 	}
 	return err
 }

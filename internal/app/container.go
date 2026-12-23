@@ -131,9 +131,10 @@ func NewContainer(cfg *config.Config, db *sql.DB) *Container {
 	c.NodeHandler = handlers.NewNodeHandler(c.NodeService, c.SensorService, c.RBWService)
 	c.SensorHandler = handlers.NewSensorHandler(c.SensorService, c.TelemetryService, c.SensorTrendCalculator)
 	c.AlertHandler = handlers.NewAlertHandler(c.AlertService)
-	c.HarvestHandler = handlers.NewHarvestHandler(c.HarvestService)
-	c.ServiceRequestHandler = handlers.NewServiceRequestHandler(c.ServiceRequestService)
-	c.TransactionHandler = handlers.NewTransactionHandler(c.TransactionService)
+	access := handlers.SiteAccess{Sites: c.RBWService, Nodes: c.NodeService}
+	c.HarvestHandler = handlers.NewHarvestHandler(c.HarvestService, access)
+	c.ServiceRequestHandler = handlers.NewServiceRequestHandler(c.ServiceRequestService, access)
+	c.TransactionHandler = handlers.NewTransactionHandler(c.TransactionService, access)
 	c.AudioHandler = handlers.NewAudioHandler(c.AudioService)
 	c.AIHandler = handlers.NewAIHandler(c.AI, c.SensorService, c.TelemetryService, c.NodeService)
 

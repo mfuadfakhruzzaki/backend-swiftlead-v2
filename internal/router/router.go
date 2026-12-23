@@ -15,6 +15,7 @@ import (
 	"github.com/swiftlead/backend-swiftlet/internal/config"
 	"github.com/swiftlead/backend-swiftlet/internal/metrics"
 	"github.com/swiftlead/backend-swiftlet/internal/models"
+	"github.com/swiftlead/backend-swiftlet/pkg/response"
 )
 
 // New creates a new router with middleware
@@ -130,16 +131,16 @@ func SetupRoutes(r *chi.Mux, cfg *config.Config, c *app.Container) {
 			// Alert routes
 			r.Route("/alerts", func(r chi.Router) {
 				r.Get("/", c.AlertHandler.List)
-				r.Patch("/{alert_id}/read", c.AlertHandler.MarkAsRead)
-				r.Patch("/{alert_id}/resolve", c.AlertHandler.Resolve)
+				r.With(recordAccess(c, "Alert")).Patch("/{alert_id}/read", c.AlertHandler.MarkAsRead)
+				r.With(recordAccess(c, "Alert")).Patch("/{alert_id}/resolve", c.AlertHandler.Resolve)
 			})
 
 			// Service request routes
 			r.Route("/service-requests", func(r chi.Router) {
 				r.Get("/", c.ServiceRequestHandler.List)
 				r.Post("/", c.ServiceRequestHandler.Create)
-				r.Get("/{id}", c.ServiceRequestHandler.Get)
-				r.Patch("/{id}", c.ServiceRequestHandler.Update)
+				r.With(recordAccess(c, "ServiceRequest")).Get("/{id}", c.ServiceRequestHandler.Get)
+				r.With(recordAccess(c, "ServiceRequest")).Patch("/{id}", c.ServiceRequestHandler.Update)
 			})
 
 			// Harvest routes (full CRUD)
@@ -147,17 +148,17 @@ func SetupRoutes(r *chi.Mux, cfg *config.Config, c *app.Container) {
 				r.Get("/", c.HarvestHandler.List)
 				r.Post("/", c.HarvestHandler.Create)
 				r.Get("/stats", c.HarvestHandler.GetStats)
-				r.Get("/{id}", c.HarvestHandler.Get)
-				r.Patch("/{id}", c.HarvestHandler.Update)
-				r.Delete("/{id}", c.HarvestHandler.Delete)
+				r.With(recordAccess(c, "Harvest")).Get("/{id}", c.HarvestHandler.Get)
+				r.With(recordAccess(c, "Harvest")).Patch("/{id}", c.HarvestHandler.Update)
+				r.With(recordAccess(c, "Harvest")).Delete("/{id}", c.HarvestHandler.Delete)
 			})
 
 			// Transaction routes (full CRUD)
 			r.Route("/transactions", func(r chi.Router) {
 				r.Post("/", c.TransactionHandler.Create)
-				r.Get("/{id}", c.TransactionHandler.Get)
-				r.Patch("/{id}", c.TransactionHandler.Update)
-				r.Delete("/{id}", c.TransactionHandler.Delete)
+				r.With(recordAccess(c, "Transaction")).Get("/{id}", c.TransactionHandler.Get)
+				r.With(recordAccess(c, "Transaction")).Patch("/{id}", c.TransactionHandler.Update)
+				r.With(recordAccess(c, "Transaction")).Delete("/{id}", c.TransactionHandler.Delete)
 			})
 
 			// Transaction category routes
@@ -231,7 +232,7 @@ func resourceAccess(c *app.Container) func(http.Handler) http.Handler {
 				if sensorID != "" {
 					sensor, err := c.SensorRepo.GetByID(r.Context(), sensorID)
 					if err != nil {
-						http.Error(w, "sensor unavailable", 404)
+						response.NotFound(w, "Sensor unavailable")
 						return
 					}
 					nodeID = sensor.NodeID
@@ -239,15 +240,66 @@ func resourceAccess(c *app.Container) func(http.Handler) http.Handler {
 				if nodeID != "" {
 					node, err := c.NodeRepo.GetByID(r.Context(), nodeID)
 					if err != nil {
-						http.Error(w, "node unavailable", 404)
+						response.NotFound(w, "Node unavailable")
 						return
 					}
 					rbwID = node.RBWID
 				}
 				if rbwID != "" && !c.RBWService.CheckOwnership(r.Context(), rbwID, claims.UserID, claims.Role) {
-					http.Error(w, "forbidden", 403)
+					response.Forbidden(w, "Site access denied")
 					return
 				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// Authorize stored parent relationships before dispatching detail routes.
+func recordAccess(c *app.Container, kind string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims := auth.GetUserFromContext(r.Context())
+			if claims == nil {
+				response.Unauthorized(w, "Authentication required")
+				return
+			}
+			if claims.Role == models.RoleAdmin {
+				next.ServeHTTP(w, r)
+				return
+			}
+			ctx := r.Context()
+			id := chi.URLParam(r, "id")
+			site := ""
+			allowed := false
+			switch kind {
+			case "Alert":
+				v, err := c.AlertRepo.GetByID(ctx, chi.URLParam(r, "alert_id"))
+				if err == nil {
+					site = v.RBWID
+				}
+			case "Harvest":
+				v, err := c.HarvestRepo.GetByID(ctx, id)
+				if err == nil {
+					site = v.RBWID
+				}
+			case "Transaction":
+				v, err := c.TransactionRepo.GetByID(ctx, id)
+				if err == nil {
+					site = v.RBWID
+				}
+			case "ServiceRequest":
+				v, err := c.ServiceRequestRepo.GetByID(ctx, id)
+				if err == nil {
+					allowed = (claims.Role == models.RoleFarmer && claims.UserID == v.RequestBy) || (claims.Role == models.RoleTechnician && v.AssignedTo != nil && claims.UserID == *v.AssignedTo)
+				}
+			}
+			if site != "" {
+				allowed = c.RBWService.CheckOwnership(ctx, site, claims.UserID, claims.Role)
+			}
+			if !allowed {
+				response.NotFound(w, "Resource unavailable")
+				return
 			}
 			next.ServeHTTP(w, r)
 		})

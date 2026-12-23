@@ -27,6 +27,8 @@ services:
       - MINIO_PUBLIC_URL=https://storage.swiftlead.fuadfakhruz.com
       - MQTT_BROKER=tcp://mosquitto:1883
       - MQTT_CLIENT_ID=swiftlet-backend-prod
+      - MQTT_USERNAME=swiftlead
+      - MQTT_PASSWORD=${MQTT_PASSWORD:?required}
       - AI_ENGINE_URL=${AI_ENGINE_URL:-}
       - AI_ENGINE_ENABLED=${AI_ENGINE_ENABLED:-false}
       - CORS_ALLOWED_ORIGINS=https://swiftlead.fuadfakhruz.com,https://smart-swiftlet-monitoring.vercel.app
@@ -39,6 +41,8 @@ services:
       start_period: 10s
     depends_on:
       db:
+        condition: service_healthy
+      mosquitto:
         condition: service_healthy
       minio:
         condition: service_started
@@ -67,6 +71,7 @@ services:
       - "traefik.http.routers.backend.middlewares=backend-ws"
     networks:
       - dokploy-network
+      - private-broker
 
   # ===== PostgreSQL + TimescaleDB =====
   db:
@@ -118,16 +123,19 @@ services:
 
   # ===== MQTT Broker =====
   mosquitto:
-    image: eclipse-mosquitto:2.0
+    build:
+      context: .
+      dockerfile: docker/mosquitto/Dockerfile
     restart: always
-    ports:
-      - "1883:1883" # MQTT TCP (expose directly, Traefik doesn't handle MQTT)
-      - "8883:8883" # MQTT TLS
-    volumes:
-      - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
-      - mosquitto_data:/mosquitto/data
+    environment:
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?required}
+    healthcheck:
+      test: ["CMD-SHELL", 'mosquitto_pub -h 127.0.0.1 -u swiftlead -P "$$MQTT_PASSWORD" -t lab/health -m ready -q 1']
+      interval: 10s
+      timeout: 4s
+      retries: 6
     networks:
-      - dokploy-network
+      - private-broker
 
   # ===== Prometheus =====
   prometheus:
@@ -185,5 +193,7 @@ volumes:
   grafana_data:
 
 networks:
+  private-broker:
+    internal: true
   dokploy-network:
     external: true

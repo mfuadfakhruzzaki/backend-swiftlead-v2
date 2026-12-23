@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"math"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -45,7 +47,7 @@ type Config struct {
 	MQTTCACert         string // Path to CA certificate
 	MQTTClientCert     string // Path to client certificate
 	MQTTClientKey      string // Path to client private key
-	MQTTSkipVerify     bool   // Skip server certificate verification
+	MQTTSkipVerify     bool   // Legacy option, rejected by Validate
 
 	// AI Engine
 	AIEngineURL     string
@@ -185,17 +187,39 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("MinIO requires endpoint, access key and secret key together")
 		}
 	}
-	if c.MQTTSkipVerify && c.IsProduction() {
-		return fmt.Errorf("MQTT TLS verification cannot be disabled in production")
+	broker, err := url.Parse(c.MQTTBroker)
+	if err != nil || broker.Hostname() == "" || broker.User != nil {
+		return fmt.Errorf("MQTT_BROKER must have a host and no embedded credentials")
 	}
-	if c.IsProduction() && (c.MQTTUsername == "" || c.MQTTPassword == "") && c.MQTTClientCert == "" {
-		return fmt.Errorf("MQTT credentials required in production")
+	switch broker.Scheme {
+	case "tcp", "mqtt", "ws":
+		if c.MQTTUseTLS {
+			return fmt.Errorf("TLS requires ssl:// or wss://")
+		}
+	case "ssl", "tls", "mqtts", "wss", "mqtt+ssl", "tcps":
+		if !c.MQTTUseTLS {
+			return fmt.Errorf("set MQTT_USE_TLS for a secure broker")
+		}
+	default:
+		return fmt.Errorf("unsupported MQTT broker scheme")
 	}
-	if c.MQTTConnectTimeout <= 0 || c.MQTTKeepAlive <= 0 || c.JWTExpirationHours <= 0 || c.PumpAutoOffSeconds < 0 || c.PumpAutoOffSeconds > 86400 {
+	if c.MQTTSkipVerify {
+		return fmt.Errorf("MQTT certificate verification is mandatory")
+	}
+	if (c.MQTTClientCert == "") != (c.MQTTClientKey == "") || (!c.MQTTUseTLS && (c.MQTTClientCert != "" || c.MQTTCACert != "")) {
+		return fmt.Errorf("MQTT TLS requires a complete client pair when supplied")
+	}
+	if (c.MQTTUsername == "") != (c.MQTTPassword == "") || (c.IsProduction() && c.MQTTUsername == "" && c.MQTTClientCert == "") {
+		return fmt.Errorf("incomplete MQTT credentials")
+	}
+	if c.MQTTConnectTimeout <= 0 || c.MQTTKeepAlive <= 0 || c.JWTExpirationHours <= 0 || math.IsNaN(c.PumpAutoOffSeconds) || c.PumpAutoOffSeconds < 0 || c.PumpAutoOffSeconds > 86400 {
 		return fmt.Errorf("invalid timeout or expiration")
 	}
-	if c.MQTTBroker == "" {
-		return fmt.Errorf("MQTT_BROKER is required")
+	if c.AIEngineEnabled {
+		u, err := url.Parse(c.AIEngineURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || c.AIEngineTimeout <= 0 {
+			return fmt.Errorf("invalid AI endpoint or timeout")
+		}
 	}
 	return nil
 }

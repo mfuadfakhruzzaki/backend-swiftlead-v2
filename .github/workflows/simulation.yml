@@ -44,9 +44,9 @@ jobs:
           docker compose up -d --build --wait --wait-timeout 150
           sql() { docker compose exec -T db psql -U swiftlead -d swiftlead -Atc "$1"; }
           test "$(sql 'SELECT count(*) FROM users')" = 0
-          test "$(sql 'SELECT count(*) FROM schema_migrations')" = 11
+          test "$(sql 'SELECT count(*) FROM schema_migrations')" = 12
           docker compose run --rm --no-deps backend -migrate
-          test "$(sql 'SELECT count(*) FROM schema_migrations')" = 11
+          test "$(sql 'SELECT count(*) FROM schema_migrations')" = 12
           python -I scripts/simulation.py
       - if: failure()
         run: |

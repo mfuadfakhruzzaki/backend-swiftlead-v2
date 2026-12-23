@@ -98,6 +98,7 @@ func (s *TelemetryService) ProcessSensorPayload(ctx context.Context, payload *mo
 		recordedAt = time.Now()
 	}
 
+	stored := false
 	for _, sensor := range sensors {
 		if !sensor.IsActive {
 			continue
@@ -147,6 +148,7 @@ func (s *TelemetryService) ProcessSensorPayload(ctx context.Context, payload *mo
 			return err
 		}
 
+		stored = true
 		// Broadcast to WebSocket clients
 		if s.wsHub != nil {
 			sensorData, _ := json.Marshal(map[string]interface{}{
@@ -190,7 +192,7 @@ func (s *TelemetryService) ProcessSensorPayload(ctx context.Context, payload *mo
 
 	// AI: push to buffer + comprehensive multivariate decision.
 	// Runs in a goroutine so MQTT processing is never blocked by AI latency.
-	if s.aiClient != nil && s.aiClient.IsEnabled() {
+	if stored && s.aiClient != nil && s.aiClient.IsEnabled() {
 		nodeID := node.ID
 		rbwID := node.RBWID
 		temp := payload.Temp
@@ -237,7 +239,7 @@ func (s *TelemetryService) ProcessSensorPayload(ctx context.Context, payload *mo
 			// current state to avoid redundant commands.
 			//
 			// The service rechecks the mode under the pump command lock.
-			if s.audioSvc != nil {
+			if s.audioSvc != nil && time.Since(recordedAt) <= 5*time.Minute {
 				pumpNodes, pErr := s.nodeRepo.GetPumpNodesByRBW(aiCtx, rbwID)
 				if pErr != nil {
 					logger.Warn("AI auto-actuate: failed to get pump nodes for RBW %s: %v", rbwID, pErr)

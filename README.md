@@ -1,11 +1,23 @@
-<div align="center">
+# SwiftLead Backend v2
 
-# 🏗️ SwiftLead Backend (v2)
-### Autonomous Microclimate Regulation & Industrial ERP for Smart Swiftlet Houses (*Rumah Burung Walet*)
+API Go untuk memantau mikroklimat rumah burung walet, merekam hasil panen, dan menguji kendali pompa tanpa perangkat fisik.
 
-</div>
+[Mulai lokal](#quick-start-lokal) · [API](API_DOCUMENTATION.md) · [MQTT](MQTT_HARDWARE_GUIDE.md) · [Integrasi AI](AI_INTEGRATION.md) · [Tes](#pengujian)
 
 ## Arsitektur
+
+```mermaid
+flowchart LR
+  G[Gateway simulator] -->|MQTT QoS 1| B[Mosquitto]
+  B --> T[Telemetry service]
+  T --> D[(TimescaleDB)]
+  T --> W[Owner WebSocket]
+  A[REST API] --> D
+  T -.-> I[Optional AI]
+  I -.-> P[Pump mode guard]
+  A --> P
+  P -->|Command| B
+```
 
 Go/chi menerima telemetri MQTT dari gateway ESP32 dan menyimpan bacaan sensor aktif di hypertable PostgreSQL 16/TimescaleDB. REST dan WebSocket memakai JWT. Broker Mosquitto memerlukan autentikasi. Fitur AI dan penyimpanan objek opsional; tidak ada jadwal retensi/downsampling otomatis. Panel monitoring dan konfigurasi Dokploy lama tidak dijalankan oleh stack ini.
 
@@ -46,6 +58,20 @@ go build -o bin/api ./cmd/api
 ```
 
 Simulasi integrasi menggunakan stack sementara tersendiri (`docker-compose.test.yml` di atas Compose lokal, DB tmpfs, stub AI deterministik). Lihat workflow `simulation.yml` untuk perintah lengkap. Tidak memerlukan endpoint luar atau kredensial produksi.
+
+## Diagnostik
+
+| Gejala | Periksa |
+|---|---|
+| `/health` 200 dan `/ready` 503 | Cek DB, izin subscribe broker dan inisialisasi storage bila aktif. Jangan menganggap liveness sebagai readiness. |
+| 409 saat mendaftarkan node | MAC aktif harus unik lintas lokasi, walau berbeda kapital atau titik dua. Kode node juga unik dalam satu lokasi. |
+| 409 saat memberi perintah | Mode AI menolak kontrol manual. Ubah mode secara eksplisit, bukan dengan mengirim perintah dua kali. |
+| WebSocket tidak mengirim data | Periksa token, origin yang diizinkan, kepemilikan lokasi dan sensor aktif. |
+| Migrasi 012 gagal | Hentikan upgrade; identifikasi duplikasi UID aktif di salinan data. Backup dan rekonsiliasi dengan pemilik; jangan menghapus record otomatis. |
+
+## Upgrade dan CI
+
+Jangan memakai data produksi untuk simulasi. Ambil backup yang bisa dipulihkan sebelum migrasi. `docker-compose.prod.yml` adalah konfigurasi Dokploy historis, bukan konfigurasi lab. Broker lama kini privat dan membutuhkan `MQTT_PASSWORD` terpisah. Jangan memakai ulang volume lama tanpa meninjau pengguna dan versi database. PR menjalankan tes, build dan simulasi; periksa workflow lama untuk trigger image/SSH sebelum merge.
 
 ## 📚 Technical Documentation
 

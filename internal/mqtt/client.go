@@ -147,6 +147,9 @@ func (c *Client) PublishAudioCommand(action string, value int) error {
 // to the pump node. Per-gateway isolation requires a firmware update; for now
 // the broadcast topic is sufficient for single-RBW deployments.
 func (c *Client) PublishPumpCommand(value int) error {
+	if value != 0 && value != 1 {
+		return fmt.Errorf("invalid pump value")
+	}
 	payload := map[string]interface{}{
 		"action": "sprayer_set",
 		"value":  value,
@@ -155,10 +158,10 @@ func (c *Client) PublishPumpCommand(value int) error {
 }
 
 // newTLSConfig creates a TLS configuration for the MQTT connection.
-// Supports CA certificate, mutual TLS (client cert + key), and skip-verify.
+// Supports CA certificate, mutual TLS (client cert + key) and verified servers.
 func (c *Client) newTLSConfig() (*tls.Config, error) {
 	tlsConfig := &tls.Config{
-		InsecureSkipVerify: c.cfg.MQTTSkipVerify,
+		MinVersion: tls.VersionTLS12,
 	}
 
 	// Load CA certificate if provided

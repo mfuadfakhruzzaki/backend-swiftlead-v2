@@ -6,6 +6,10 @@
 
 ---
 
+## Access model and compatibility
+
+Bearer JWT with expiry is required on private routes. A browser may pass a token in the query **only** for `/api/v1/ws`; prefer the Authorization header and never log query strings. The role column below denotes authentication class, not unrestricted data access. Non-admin reads and writes for nodes, sensors, alerts, harvests, transactions and statements are scoped to owned sites. Service requests are scoped to requester or assigned technician; only admins may assign or approve. Unknown or inaccessible detail records can return 404. Missing or invalid input returns 400; duplicate active node MAC or site-local node code returns 409. Disabled uploads and AI inference return 503. `/health`, `/ready` and `/metrics` are operational endpoints, not a reason to expose the whole stack.
+
 ## Table of Contents
 
 1. [Overview](#1-overview)

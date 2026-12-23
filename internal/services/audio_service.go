@@ -2,12 +2,11 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
-	"errors"
 	"github.com/swiftlead/backend-swiftlet/internal/models"
 	"github.com/swiftlead/backend-swiftlet/internal/repository"
 	"github.com/swiftlead/backend-swiftlet/pkg/logger"
@@ -185,7 +184,7 @@ func (s *AudioService) SyncAllPumpStates() {
 		logger.Error("pump sync: %v", err)
 		return
 	}
-	if len(nodes) != 1 || nodes[0].ESP32UID == nil || strings.TrimSpace(*nodes[0].ESP32UID) == "" {
+	if len(nodes) != 1 {
 		return
 	}
 	if err := s.mqtt.PublishPumpCommand(0); err != nil {

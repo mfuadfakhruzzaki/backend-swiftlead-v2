@@ -29,15 +29,23 @@ func (h *AlertHandler) List(w http.ResponseWriter, r *http.Request) {
 	// Parse filter params
 	var isRead, resolved *bool
 	if r.URL.Query().Get("is_read") != "" {
-		v, _ := strconv.ParseBool(r.URL.Query().Get("is_read"))
+		v, err := strconv.ParseBool(r.URL.Query().Get("is_read"))
+		if err != nil {
+			response.BadRequest(w, "Invalid is_read")
+			return
+		}
 		isRead = &v
 	}
 	if r.URL.Query().Get("resolved") != "" {
-		v, _ := strconv.ParseBool(r.URL.Query().Get("resolved"))
+		v, err := strconv.ParseBool(r.URL.Query().Get("resolved"))
+		if err != nil {
+			response.BadRequest(w, "Invalid resolved")
+			return
+		}
 		resolved = &v
 	}
 
-	alerts, total, err := h.alertService.List(r.Context(), rbwID, isRead, resolved, page, limit)
+	alerts, total, err := h.alertService.List(r.Context(), rbwID, ownerFilter(r), isRead, resolved, page, limit)
 	if err != nil {
 		response.InternalError(w, "Failed to list alerts")
 		return
