@@ -22,6 +22,7 @@ type TelemetryService struct {
 	aiClient      *ai.Client
 	cfg           *config.Config
 	wsHub         *websocket.Hub
+	RBWs          repository.RBWRepository
 	audioSvc      *AudioService
 }
 
@@ -98,6 +99,9 @@ func (s *TelemetryService) ProcessSensorPayload(ctx context.Context, payload *mo
 	}
 
 	for _, sensor := range sensors {
+		if !sensor.IsActive {
+			continue
+		}
 		var value float64
 		var alertType string
 
@@ -155,7 +159,7 @@ func (s *TelemetryService) ProcessSensorPayload(ctx context.Context, payload *mo
 				"is_anomaly":  isAnomaly,
 				"recorded_at": recordedAt.Format(time.RFC3339),
 			})
-			s.wsHub.BroadcastAll(websocket.Message{
+			notifyOwner(ctx, s.RBWs, s.wsHub, node.RBWID, websocket.Message{
 				Type:      "sensor_reading",
 				Data:      sensorData,
 				Timestamp: time.Now(),
@@ -220,7 +224,7 @@ func (s *TelemetryService) ProcessSensorPayload(ctx context.Context, payload *mo
 					"confidence":     decision.Confidence,
 					"recorded_at":    recordedAt.Format(time.RFC3339),
 				})
-				hub.BroadcastAll(websocket.Message{
+				notifyOwner(aiCtx, s.RBWs, hub, rbwID, websocket.Message{
 					Type:      "ai_decision",
 					Data:      decisionData,
 					Timestamp: time.Now(),
@@ -232,11 +236,7 @@ func (s *TelemetryService) ProcessSensorPayload(ctx context.Context, payload *mo
 			// Only issues an MQTT command when the desired state differs from the
 			// current state to avoid redundant commands.
 			//
-			// Race-condition note: GetPumpNodesByRBW is called after DecideRealtime
-			// which can take several seconds. A manual override (pump_auto_mode=false)
-			// issued during that window would not be visible in pumpNode. To close
-			// this race, each node is re-read individually with GetByID right before
-			// actuation — the window is now effectively zero (two consecutive statements).
+			// The service rechecks the mode under the pump command lock.
 			if s.audioSvc != nil {
 				pumpNodes, pErr := s.nodeRepo.GetPumpNodesByRBW(aiCtx, rbwID)
 				if pErr != nil {
@@ -270,21 +270,13 @@ func (s *TelemetryService) ProcessSensorPayload(ctx context.Context, payload *mo
 							value = 1
 						}
 						req := &models.PumpControlRequest{Action: "sprayer_set", Value: value}
+						if decision.SprayerOn && s.cfg.PumpAutoOffSeconds > 0 {
+							seconds := s.cfg.PumpAutoOffSeconds
+							req.DurationSeconds = &seconds
+						}
 						if err := s.audioSvc.ControlPumpAI(aiCtx, pumpNode.ID, req); err != nil {
 							logger.Error("AI auto-actuate pump failed: node=%s err=%v", pumpNode.ID, err)
 							continue
-						}
-						logger.Info("AI auto-actuated pump: node=%s sprayer_on=%v reason=%q",
-							pumpNode.ID, decision.SprayerOn, decision.SprayerReason)
-
-						// Schedule auto-off when turning on so the pump doesn't run indefinitely.
-						// Only schedule if AI mode is active (fresh.PumpAutoMode == true),
-						// meaning ControlPumpAI actually actuated. When manual mode is active,
-						// ControlPumpAI returns nil (no-op) and we must NOT touch the scheduler
-						// to avoid overwriting the user's manual timer.
-						if fresh.PumpAutoMode && decision.SprayerOn && s.cfg.PumpAutoOffSeconds > 0 {
-							duration := time.Duration(s.cfg.PumpAutoOffSeconds * float64(time.Second))
-							s.audioSvc.ScheduleAutoOff(pumpNode.ID, duration)
 						}
 					}
 				}
@@ -392,9 +384,23 @@ func (s *TelemetryService) broadcastAlert(alert *models.Alert) {
 		"message":    alert.Message,
 		"created_at": alert.CreatedAt.Format(time.RFC3339),
 	})
-	s.wsHub.BroadcastAll(websocket.Message{
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	notifyOwner(ctx, s.RBWs, s.wsHub, alert.RBWID, websocket.Message{
 		Type:      "new_alert",
 		Data:      data,
 		Timestamp: time.Now(),
 	})
+}
+
+func notifyOwner(ctx context.Context, repo repository.RBWRepository, hub *websocket.Hub, id string, msg websocket.Message) {
+	if repo == nil {
+		return
+	}
+	rbw, err := repo.GetByID(ctx, id)
+	if err != nil {
+		logger.Warn("cannot resolve event owner: %v", err)
+		return
+	}
+	hub.BroadcastOwner(rbw.OwnerID, msg)
 }

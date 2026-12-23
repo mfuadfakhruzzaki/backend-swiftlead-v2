@@ -56,6 +56,16 @@ func (h *NodeHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	switch req.NodeType {
+	case "gateway", "pump", "lmb", "nest":
+	default:
+		response.BadRequest(w, "Invalid node type")
+		return
+	}
+	if req.NodeCode == "" || len(req.NodeCode) > 100 {
+		response.BadRequest(w, "Invalid node code")
+		return
+	}
 	node, err := h.nodeService.Create(r.Context(), rbwID, &req)
 	if err != nil {
 		response.InternalError(w, "Failed to create node")
@@ -144,6 +154,12 @@ func (h *NodeHandler) CreateSensor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	switch req.SensorType {
+	case "temp", "humid", "ammonia":
+	default:
+		response.BadRequest(w, "Invalid sensor type")
+		return
+	}
 	sensor, err := h.sensorService.Create(r.Context(), nodeID, &req)
 	if err != nil {
 		response.InternalError(w, "Failed to create sensor")

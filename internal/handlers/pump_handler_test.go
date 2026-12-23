@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
+
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -82,16 +82,22 @@ func (m *mockNodeRepo) GetPumpNodesByRBW(ctx context.Context, rbwID string) ([]*
 	return nil, nil
 }
 func (m *mockNodeRepo) ListAllWithPump(ctx context.Context) ([]*models.Node, error) {
-	return nil, nil
+	var out []*models.Node
+	for _, n := range m.nodes {
+		if n.HasPump {
+			out = append(out, n)
+		}
+	}
+	return out, nil
 }
 
-// --- Mock MQTT Client (satisfies mqtt.Client usage in AudioService) ---
-// Since AudioService takes *mqtt.Client directly and we can't easily mock it,
-// we test the handler logic by using a nil mqtt client and checking the handler
-// response before it reaches the MQTT publish step.
+type capturedCommands struct{ values []int }
 
-// --- Helper to create a chi context with URL params ---
-
+func (p *capturedCommands) PublishPumpCommand(v int) error {
+	p.values = append(p.values, v)
+	return nil
+}
+func (p *capturedCommands) PublishAudioCommand(string, int) error { return nil }
 func withChiURLParam(r *http.Request, key, value string) *http.Request {
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add(key, value)
@@ -152,10 +158,8 @@ func TestControlPump_ExecutesWhenManualMode(t *testing.T) {
 		StatePump:    &pumpOff,
 	})
 
-	// AudioService with nil mqtt — ControlPump will panic at MQTT publish
-	// but the handler should get past the mode check first.
-	// We use recover to catch the panic from nil mqtt client.
-	audioSvc := services.NewAudioService(nil, repo)
+	pub := &capturedCommands{}
+	audioSvc := services.NewAudioService(pub, repo)
 	handler := NewAudioHandler(audioSvc)
 
 	body, _ := json.Marshal(models.PumpControlRequest{
@@ -167,32 +171,9 @@ func TestControlPump_ExecutesWhenManualMode(t *testing.T) {
 	req = withChiURLParam(req, "node_id", "pump-1")
 	w := httptest.NewRecorder()
 
-	// The handler will panic when it tries to publish MQTT (nil client).
-	// The panic proves it passed the mode check and attempted to execute the command.
-	didPanic := false
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				didPanic = true
-			}
-		}()
-		handler.ControlPump(w, req)
-	}()
-
-	// If it panicked, it means it got past the AI mode check and tried to publish.
-	// If it returned 409, that would mean the mode check incorrectly rejected it.
-	if w.Code == http.StatusConflict {
-		t.Error("Should NOT return 409 when manual mode is active")
-	}
-
-	if !didPanic && w.Code != http.StatusOK {
-		// It didn't panic and didn't return 200 — check what happened
-		t.Logf("Response code: %d, body: %s", w.Code, w.Body.String())
-	}
-
-	// The key assertion: it did NOT return 409 Conflict
-	if didPanic {
-		t.Log("Handler correctly passed mode check and attempted MQTT publish (panicked on nil client)")
+	handler.ControlPump(w, req)
+	if w.Code != 200 || len(pub.values) != 1 || pub.values[0] != 1 || !*repo.nodes["pump-1"].StatePump {
+		t.Fatalf("status=%d commands=%v", w.Code, pub.values)
 	}
 }
 
@@ -327,7 +308,22 @@ func TestTogglePumpMode_NotFound(t *testing.T) {
 
 	handler.TogglePumpMode(w, req)
 
-	// SetPumpAutoMode calls nodeRepo.UpdatePumpAutoMode which doesn't check existence
-	// in our mock — but the real implementation would. Let's just verify it doesn't panic.
-	_ = fmt.Sprintf("Response: %d", w.Code)
+	if w.Code != 404 {
+		t.Fatalf("expected 404 got %d", w.Code)
+	}
+}
+func TestMissingPumpInput(t *testing.T) {
+	h := NewAudioHandler(nil)
+	for _, payload := range []string{`{}`, `{"action":"sprayer_set"}`, `{"action":"bad","value":1}`, `{"action":"sprayer_set","value":0,"duration_seconds":5}`} {
+		w := httptest.NewRecorder()
+		h.ControlPump(w, httptest.NewRequest("PATCH", "/", bytes.NewBufferString(payload)))
+		if w.Code != 400 {
+			t.Fatalf("bad input: %d", w.Code)
+		}
+	}
+	w := httptest.NewRecorder()
+	h.TogglePumpMode(w, httptest.NewRequest("PATCH", "/", bytes.NewBufferString(`{}`)))
+	if w.Code != 400 {
+		t.Fatal(w.Code)
+	}
 }

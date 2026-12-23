@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"net/http"
 	"os"
@@ -16,6 +17,8 @@ import (
 )
 
 func main() {
+	migrateOnly := flag.Bool("migrate", false, "apply migrations and exit")
+	flag.Parse()
 	// Load configuration
 	cfg := config.Load()
 
@@ -44,19 +47,24 @@ func main() {
 		log.Fatal("Failed to run migrations: %v", err)
 	}
 
+	if *migrateOnly {
+		return
+	}
 	// Create application container
 	container := app.NewContainer(cfg, database)
 	defer container.Close()
 
 	// Initialize optional services
-	if err := container.InitStorage(); err != nil {
+	if cfg.MinIOEndpoint == "" {
+		log.Info("Object storage disabled")
+	} else if err := container.InitStorage(); err != nil {
 		log.Warn("MinIO storage not available: %v", err)
 	} else {
 		log.Info("MinIO storage initialized")
 	}
 
 	if err := container.ConnectMQTT(); err != nil {
-		log.Warn("MQTT broker not available: %v", err)
+		log.Fatal("MQTT broker not available: %v", err)
 	} else {
 		log.Info("MQTT broker connected")
 	}

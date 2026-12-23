@@ -55,9 +55,11 @@ func (h *Handler) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Get user ID from context (set by auth middleware)
+	admin := false
 	userID := ""
 	if claims := auth.GetUserFromContext(r.Context()); claims != nil {
 		userID = claims.UserID
+		admin = claims.Role == "admin"
 	}
 
 	// Upgrade HTTP connection to WebSocket
@@ -71,6 +73,7 @@ func (h *Handler) ServeWS(w http.ResponseWriter, r *http.Request) {
 	client := NewClient(h.Hub, conn, userID)
 
 	// Register client
+	client.Admin = admin
 	h.Hub.register <- client
 
 	// Start goroutines for reading and writing

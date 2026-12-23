@@ -117,8 +117,6 @@ func Load() *Config {
 		MQTTPassword:       getEnv("MQTT_PASSWORD", ""),
 		MQTTClientID:       getEnv("MQTT_CLIENT_ID", "swiftlet-backend"),
 		MQTTTopicPrefix:    getEnv("MQTT_TOPIC_PREFIX", "swiftlead/tel"),
-		// MQTTCmdPrefix is derived by convention: swiftlead/cmd/{esp32uid}/pump/set
-		// Each pump ESP32 must subscribe to its own subtopic under this prefix.
 		MQTTKeepAlive:      getEnvInt("MQTT_KEEPALIVE", 30),
 		MQTTConnectTimeout: getEnvInt("MQTT_CONNECT_TIMEOUT", 5),
 		MQTTUseTLS:         getEnvBool("MQTT_USE_TLS", false),
@@ -139,7 +137,7 @@ func Load() *Config {
 		CORSAllowedOrigins:   getEnvSlice("CORS_ALLOWED_ORIGINS", []string{"*"}),
 		CORSAllowedMethods:   getEnvSlice("CORS_ALLOWED_METHODS", []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}),
 		CORSAllowedHeaders:   getEnvSlice("CORS_ALLOWED_HEADERS", []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token"}),
-		CORSAllowCredentials: getEnvBool("CORS_ALLOW_CREDENTIALS", true),
+		CORSAllowCredentials: getEnvBool("CORS_ALLOW_CREDENTIALS", false),
 
 		// Sensor Thresholds
 		TempHighThreshold:           getEnvFloat("TEMP_HIGH_THRESHOLD", 35.0),
@@ -179,17 +177,22 @@ func (c *Config) Validate() error {
 	if c.PostgresDSN == "" {
 		return fmt.Errorf("POSTGRES_DSN is required")
 	}
-	if c.JWTSecret == "" {
-		return fmt.Errorf("JWT_SECRET is required")
+	if len(strings.TrimSpace(c.JWTSecret)) < 32 {
+		return fmt.Errorf("JWT_SECRET must be at least 32 characters")
 	}
-	if c.MinIOEndpoint == "" {
-		return fmt.Errorf("MINIO_ENDPOINT is required")
+	if c.MinIOEndpoint != "" || c.MinIOAccessKey != "" || c.MinIOSecretKey != "" {
+		if c.MinIOEndpoint == "" || c.MinIOAccessKey == "" || c.MinIOSecretKey == "" {
+			return fmt.Errorf("MinIO requires endpoint, access key and secret key together")
+		}
 	}
-	if c.MinIOAccessKey == "" {
-		return fmt.Errorf("MINIO_ACCESS_KEY is required")
+	if c.MQTTSkipVerify && c.IsProduction() {
+		return fmt.Errorf("MQTT TLS verification cannot be disabled in production")
 	}
-	if c.MinIOSecretKey == "" {
-		return fmt.Errorf("MINIO_SECRET_KEY is required")
+	if c.IsProduction() && (c.MQTTUsername == "" || c.MQTTPassword == "") && c.MQTTClientCert == "" {
+		return fmt.Errorf("MQTT credentials required in production")
+	}
+	if c.MQTTConnectTimeout <= 0 || c.MQTTKeepAlive <= 0 || c.JWTExpirationHours <= 0 || c.PumpAutoOffSeconds < 0 || c.PumpAutoOffSeconds > 86400 {
+		return fmt.Errorf("invalid timeout or expiration")
 	}
 	if c.MQTTBroker == "" {
 		return fmt.Errorf("MQTT_BROKER is required")

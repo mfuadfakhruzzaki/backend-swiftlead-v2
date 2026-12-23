@@ -115,6 +115,8 @@ func NewContainer(cfg *config.Config, db *sql.DB) *Container {
 	c.TransactionService = services.NewTransactionService(c.TransactionRepo)
 	c.SensorTrendCalculator = services.NewSensorTrendCalculator(c.TelemetryRepo)
 	c.NodeMonitorService = services.NewNodeMonitorService(c.NodeRepo, c.AlertRepo, c.WSHub, cfg)
+	c.TelemetryService.RBWs = c.RBWRepo
+	c.NodeMonitorService.RBWs = c.RBWRepo
 	c.NodeMonitorService.Start()
 
 	// Set MQTT handler and register the pump state-sync callback so hardware that

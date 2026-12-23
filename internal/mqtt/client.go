@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	pahomqtt "github.com/eclipse/paho.mqtt.golang"
@@ -23,6 +26,7 @@ type MessageHandler func(ctx context.Context, payload *models.SensorPayload) err
 
 // Client wraps the Paho MQTT client
 type Client struct {
+	subscribed  atomic.Bool
 	client      pahomqtt.Client
 	cfg         *config.Config
 	handler     MessageHandler
@@ -87,7 +91,7 @@ func (c *Client) Connect() error {
 		return fmt.Errorf("failed to connect to MQTT broker: %w", token.Error())
 	}
 
-	logger.Info("Connected to MQTT broker: %s", c.cfg.MQTTBroker)
+	logger.Info("Connected to MQTT broker")
 	return nil
 }
 
@@ -95,9 +99,16 @@ func (c *Client) Connect() error {
 func (c *Client) Subscribe() error {
 	topic := c.cfg.MQTTTopicPrefix + "/+"
 	token := c.client.Subscribe(topic, 1, c.messageHandler)
-	if token.Wait() && token.Error() != nil {
+	if !token.WaitTimeout(10 * time.Second) {
+		return fmt.Errorf("subscription timeout")
+	}
+	if token.Error() != nil {
 		return fmt.Errorf("failed to subscribe to topic %s: %w", topic, token.Error())
 	}
+	if ack, ok := token.(*pahomqtt.SubscribeToken); ok && ack.Result()[topic] == 0x80 {
+		return fmt.Errorf("MQTT subscription rejected")
+	}
+	c.subscribed.Store(true)
 	logger.Info("Subscribed to MQTT topic: %s", topic)
 	return nil
 }
@@ -109,8 +120,14 @@ func (c *Client) Publish(topic string, payload interface{}) error {
 		return err
 	}
 
+	if !c.IsConnected() {
+		return fmt.Errorf("MQTT unavailable")
+	}
 	token := c.client.Publish(topic, 1, false, data)
-	if token.Wait() && token.Error() != nil {
+	if !token.WaitTimeout(5 * time.Second) {
+		return fmt.Errorf("MQTT publish timeout")
+	}
+	if token.Error() != nil {
 		return token.Error()
 	}
 	return nil
@@ -180,19 +197,20 @@ func (c *Client) Disconnect() {
 
 // IsConnected checks if client is connected
 func (c *Client) IsConnected() bool {
-	return c.client != nil && c.client.IsConnected()
+	return c.client != nil && c.client.IsConnectionOpen() && c.subscribed.Load()
 }
 
 // Callbacks
 func (c *Client) onConnect(client pahomqtt.Client) {
 	logger.Info("MQTT connected, subscribing to topics...")
-	metrics.MQTTConnectionStatus.Set(1)
+	c.subscribed.Store(false)
 	if err := c.Subscribe(); err != nil {
 		logger.Error("Failed to subscribe: %v", err)
+		return
 	}
+	metrics.MQTTConnectionStatus.Set(1)
 
-	// Re-publish desired actuator states so hardware that restarted while we were
-	// disconnected converges to the correct state.
+	// Restore a safe state on the isolated broker after reconnect.
 	c.mu.RLock()
 	fn := c.stateSyncFn
 	c.mu.RUnlock()
@@ -202,6 +220,7 @@ func (c *Client) onConnect(client pahomqtt.Client) {
 }
 
 func (c *Client) onConnectionLost(client pahomqtt.Client, err error) {
+	c.subscribed.Store(false)
 	logger.Warn("MQTT connection lost: %v", err)
 	metrics.MQTTConnectionStatus.Set(0)
 }
@@ -215,8 +234,11 @@ func (c *Client) messageHandler(client pahomqtt.Client, msg pahomqtt.Message) {
 	logger.Debug("Received MQTT message on topic: %s", msg.Topic())
 	metrics.MQTTMessagesReceived.Inc()
 
-	var payload models.SensorPayload
-	if err := json.Unmarshal(msg.Payload(), &payload); err != nil {
+	if msg.Retained() {
+		return
+	} // never actuate from a broker replay
+	payload, err := parseTelemetry(c.cfg.MQTTTopicPrefix, msg.Topic(), msg.Payload(), time.Now())
+	if err != nil {
 		logger.Error("Failed to parse MQTT message: %v", err)
 		metrics.MQTTMessageErrors.Inc()
 		return
@@ -231,4 +253,34 @@ func (c *Client) messageHandler(client pahomqtt.Client, msg pahomqtt.Message) {
 			metrics.MQTTMessageErrors.Inc()
 		}
 	}
+}
+
+var macPattern = regexp.MustCompile(`(?i)^([a-f0-9]{12}|([a-f0-9]{2}:){5}[a-f0-9]{2})$`)
+
+func parseTelemetry(prefix, topic string, body []byte, now time.Time) (models.SensorPayload, error) {
+	var p models.SensorPayload
+	if len(body) > 4096 {
+		return p, fmt.Errorf("telemetry too large")
+	}
+	// Pointers distinguish a legitimate zero from a missing or null measurement.
+	var wire struct {
+		*models.SensorPayload
+		Temp *float64 `json:"temp"`
+		RH   *float64 `json:"rh"`
+		NH3  *float64 `json:"nh3"`
+	}
+	wire.SensorPayload = &p
+	if err := json.Unmarshal(body, &wire); err != nil {
+		return p, err
+	}
+	uid, ok := strings.CutPrefix(topic, prefix+"/")
+	normalize := func(v string) string { return strings.ToUpper(strings.ReplaceAll(v, ":", "")) }
+	if !ok || !macPattern.MatchString(uid) || !macPattern.MatchString(p.ESP32UID) || normalize(uid) != normalize(p.ESP32UID) {
+		return p, fmt.Errorf("invalid telemetry identity")
+	}
+	if wire.Temp == nil || wire.RH == nil || wire.NH3 == nil || *wire.Temp < -40 || *wire.Temp > 125 || *wire.RH < 0 || *wire.RH > 100 || *wire.NH3 < 0 || p.Timestamp < 0 || p.Timestamp > now.Unix()+300 || p.Seq < 0 || p.Seq > 65535 {
+		return p, fmt.Errorf("invalid telemetry fields")
+	}
+	p.Temp, p.Humidity, p.Ammonia = *wire.Temp, *wire.RH, *wire.NH3
+	return p, nil
 }

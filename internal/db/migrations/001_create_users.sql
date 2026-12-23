@@ -33,13 +33,3 @@ CREATE TRIGGER update_users_updated_at
     BEFORE UPDATE ON users
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
-
--- Seed admin user (password: admin123)
-INSERT INTO users (id, name, email, password_hash, role)
-VALUES (
-    '00000000-0000-0000-0000-000000000001',
-    'System Administrator',
-    'admin@swiftlead.id',
-    '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZRGdjGj/n3.5W8XFc.1Km.JLJnMJm',
-    'admin'
-) ON CONFLICT (email) DO NOTHING;

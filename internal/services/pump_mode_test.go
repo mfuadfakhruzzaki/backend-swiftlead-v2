@@ -186,31 +186,39 @@ func TestControlPumpAI_AIMode_Actuates(t *testing.T) {
 		StatePump:    &pumpOff,
 	})
 
-	// We can't easily mock *mqtt.Client, so we verify the logic path:
-	// When PumpAutoMode=true, ControlPumpAI should NOT return nil as a no-op.
-	// It should attempt to call ControlPump (which will panic with nil mqtt).
-	// We use recover to catch the panic — the panic itself proves the AI path was taken.
-	svc := NewAudioService(nil, repo)
-
+	pub := &capturedCommands{}
+	svc := NewAudioService(pub, repo)
 	req := &models.PumpControlRequest{Action: "sprayer_set", Value: 1}
-
-	didPanic := false
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				didPanic = true
-			}
-		}()
-		svc.ControlPumpAI(context.Background(), "pump-1", req)
-	}()
-
-	// The panic proves ControlPumpAI tried to call ControlPump → PublishPumpCommand
-	// (which panics on nil mqtt client). If it were in manual mode, it would
-	// return nil immediately without reaching the MQTT publish.
-	if !didPanic {
-		t.Error("Expected ControlPumpAI to attempt actuation (reach MQTT publish) in AI mode")
+	ctx := context.Background()
+	if err := svc.ControlPumpAI(ctx, "pump-1", req); err != nil {
+		t.Fatal(err)
+	}
+	if len(pub.values) != 1 || pub.values[0] != 1 || len(repo.PumpStateUpdates) != 1 || !repo.PumpStateUpdates[0].State {
+		t.Fatal("expected one ON command and stored state")
+	}
+	if err := svc.SetPumpAutoMode(ctx, "pump-1", false); err != nil {
+		t.Fatal(err)
+	}
+	req.Value = 0
+	if err := svc.ControlPumpAI(ctx, "pump-1", req); err != nil || len(pub.values) != 1 {
+		t.Fatal("AI bypassed manual mode")
+	}
+	if err := svc.ControlPump(ctx, "pump-1", req); err != nil || len(pub.values) != 2 || pub.values[1] != 0 {
+		t.Fatal("manual OFF not published")
+	}
+	repo.AddNode(&models.Node{ID: "second", HasPump: true})
+	if err := svc.ControlPump(ctx, "pump-1", req); err == nil || len(pub.values) != 2 {
+		t.Fatal("ambiguous shared topic")
 	}
 }
+
+type capturedCommands struct{ values []int }
+
+func (p *capturedCommands) PublishPumpCommand(v int) error {
+	p.values = append(p.values, v)
+	return nil
+}
+func (p *capturedCommands) PublishAudioCommand(string, int) error { return nil }
 
 // --- Tests for SetPumpAutoMode ---
 
