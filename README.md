@@ -3,230 +3,49 @@
 # 🏗️ SwiftLead Backend (v2)
 ### Autonomous Microclimate Regulation & Industrial ERP for Smart Swiftlet Houses (*Rumah Burung Walet*)
 
-[![Go Version](https://img.shields.io/badge/Go-1.24-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://golang.org)
-[![PostgreSQL](https://img.shields.io/badge/TimescaleDB-PostgreSQL_16-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.timescale.com)
-[![MQTT](https://img.shields.io/badge/MQTT-Mosquitto_2.0-660066?style=for-the-badge&logo=eclipsemosquitto&logoColor=white)](https://mosquitto.org)
-[![Docker](https://img.shields.io/badge/Docker-Compose_Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com)
-[![Prometheus](https://img.shields.io/badge/Prometheus-Monitoring-E6522C?style=for-the-badge&logo=prometheus&logoColor=white)](https://prometheus.io)
-[![Grafana](https://img.shields.io/badge/Grafana-Dashboards-F46800?style=for-the-badge&logo=grafana&logoColor=white)](https://grafana.com)
-
-<p align="center">
-  <a href="#-the-problem--domain-context">Why SwiftLead?</a> •
-  <a href="#-architecture--data-flow">Architecture</a> •
-  <a href="#-engineering-highlights">Engineering Highlights</a> •
-  <a href="#-project-structure">Project Structure</a> •
-  <a href="#-quick-start">Quick Start</a> •
-  <a href="#-api--telemetry-spec">Telemetry Spec</a>
-</p>
-
 </div>
 
----
+## Arsitektur
 
-## 🎯 The Problem & Domain Context
+Go/chi menerima telemetri MQTT dari gateway ESP32 dan menyimpan bacaan sensor aktif di hypertable PostgreSQL 16/TimescaleDB. REST dan WebSocket memakai JWT. Broker Mosquitto memerlukan autentikasi. Fitur AI dan penyimpanan objek opsional; tidak ada jadwal retensi/downsampling otomatis. Panel monitoring dan konfigurasi Dokploy lama tidak dijalankan oleh stack ini.
 
-Sarang Burung Walet (*Edible Bird's Nest*) adalah komoditas bernilai tinggi dengan tantangan operasional yang sangat sensitif:
-- **Mikroklimat Kritis:** Burung walet hanya bersarang optimal pada suhu ketat **26°C – 29°C** dan kelembaban **85% – 95% RH**. Deviasi kecil dapat menyebabkan anakan mati atau walet migrasi.
-- **Bahaya Gas Toksik:** Penumpukan kotoran walet menghasilkan gas **Amonia ($NH_3$)** pekat yang merusak kualitas sarang dan mengusir koloni jika melebihi ambang batas.
-- **Pencatatan Panen & Finansial Manual:** Risiko kebocoran hasil panen (*shrinkage*), grading kualitas sarang yang inkonsisten, dan ketiadaan riwayat terpadu antar lantai/gedung RBW.
+## Quick start lokal
 
-**SwiftLead v2** hadir sebagai backend terintegrasi: menggabungkan **closed-loop IoT ingestion**, **otomasi aktuator berbasis sensor**, serta **sistem ERP komprehensif** dalam satu arsitektur Go yang tangguh dan terukur.
+Go 1.24+ (CI 1.27), Docker Compose v2 modern, OpenSSL. Dari clone baru, gunakan direktori tanpa `.env` lama. Jangan timpa secret atau volume yang sudah dipakai.
 
----
-
-## 🏛️ Architecture & Data Flow
-
-Sistem mengadopsi pola *decoupled asynchronous pipeline*: data sensor diterima via MQTT Broker, diproses oleh background worker Go, disimpan ke TimescaleDB (time-series) & PostgreSQL (relasional), dan di-broadcast secara real-time ke web dashboard via WebSocket.
-
-```mermaid
-flowchart TD
-    subgraph Edge["📡 IoT Edge Layer (ESP32)"]
-        S1["🌡️ Sensor Node (DHT22 / SHT31 / MQ-137)"]
-        A1["⚡ Actuator Node (Misting Pumps / Tweeters)"]
-    end
-
-    subgraph Broker["🔒 Message Broker"]
-        MQTT["Mosquitto MQTT Broker (TLS / mTLS)"]
-    end
-
-    subgraph Core["⚙️ SwiftLead Core Backend (Go 1.24)"]
-        Ingest["MQTT Ingest Worker"]
-        Decision["Closed-Loop Decision & AI Engine"]
-        API["REST HTTP / WebSocket Server"]
-        WSHub["WebSocket Client Hub"]
-    end
-
-    subgraph Storage["💾 Persistence Layer"]
-        TSDB[("TimescaleDB\n(Hypertables: Sensor Telemetry)")]
-        PG[("PostgreSQL\n(RBW, ERP, Users, Audit)")]
-        MinIO[("MinIO S3\n(Photos & Nest Inspection)")]
-    end
-
-    subgraph Clients["💻 Presentation & Observability"]
-        Web["Web / Mobile Dashboard"]
-        Prom["Prometheus Scraper"]
-        Graf["Grafana Telemetry Dashboard"]
-    end
-
-    %% Flow links
-    S1 -->|"Telemetry (JSON / TLS)"| MQTT
-    MQTT -->|"Subscribe: telemetry/+" | Ingest
-    Ingest -->|"Batch Insert"| TSDB
-    Ingest --> Decision
-    Decision -->|"Actuation Command"| MQTT
-    MQTT -->|"Relay Trigger"| A1
-
-    Decision -->|"Broadcast Alert"| WSHub
-    WSHub -->|"WebSocket Stream"| Web
-    API <-->|"REST API"| PG
-    API <-->|"Attachment Storage"| MinIO
-    Web <-->|"HTTPS"| API
-
-    Core -.->|"Expose /metrics"| Prom
-    Prom --> Graf
+```sh
+umask 077
+(test ! -e .env && for key in DB JWT MQTT; do printf 'SERVICE_PASSWORD_64_%s=%s\n' "$key" "$(openssl rand -hex 32)"; done > .env)
+docker compose config -q
+docker compose up -d --build --wait
+curl -fsS http://127.0.0.1:8080/health
+curl -fsS http://127.0.0.1:8080/ready
 ```
 
----
+`/health` → 200 teks `OK`; `/ready` → 200 `{"status":"ready"}` atau 503. Hanya HTTP loopback yang dipublikasikan. `docker compose down` mempertahankan data. Migrasi berjalan saat startup tanpa akun bawaan. Daftar akun uji melalui `/api/v1/auth/register`, kemudian login. Untuk admin baru, jalankan `go run ./cmd/seed` dengan `POSTGRES_DSN`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` privat (minimal 16 karakter kuat). Tinjau dan rotasi seed lama di instalasi yang sudah ada. Jangan gunakan skrip deploy/test historis pada layanan aktif.
 
-## 💡 Engineering Highlights
+Untuk menjalankan biner di luar Compose, tetapkan `POSTGRES_DSN`, `JWT_SECRET` (≥32 karakter), `MQTT_BROKER`, `MQTT_USERNAME` dan `MQTT_PASSWORD`. `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` harus lengkap atau semuanya kosong (upload 503); bucket tidak otomatis dibuka ke publik. `AI_ENGINE_ENABLED=false` secara default. Compose Coolify terpisah (`docker-compose.coolify.yml`), tanpa port host atau domain; sediakan tiga variabel SERVICE_PASSWORD privat dan unik lewat Coolify, gunakan nilai aman untuk URL.
 
-### 1. High-Throughput Time-Series Engine (TimescaleDB)
-- Data telemetri jutaan titik sensor dikonversi ke **TimescaleDB Hypertables** dengan partisi waktu otomatis.
-- Dilengkapi **Retention Policy** (30 hari raw data, otomatis di-*downsample* ke agregasi per jam untuk analisis historis jangka panjang tanpa degradasi performa query).
+## Kontrak dan batas
 
-### 2. Resilient Ingestion & Concurrency di Go
-- Pemisahan *MQTT Ingestion Worker* dan *Database Writer* menggunakan Go Channels ter-buffer (*producer-consumer pattern*) untuk meredam lonjakan (*traffic burst*) dari ratusan sensor node.
-- WebSocket Hub dirancang non-blocking dengan mekanisme *client heartbeat (ping/pong)* dan auto-unregister untuk mencegah *goroutine leak*.
-
-### 3. Fail-Safe Closed-Loop Actuation
-- Logika kendali pompa pengabut (*misting pump*) dilengkapi *software deadband safety* dan batasan durasi aktif maksimum untuk mencegah *flooding* jika koneksi sensor mendadak terputus.
-
-### 4. Enterprise-Grade Observability
-- Native instrumentasi **Prometheus** untuk melacak latensi handler, laju pesan MQTT masuk, memori runtime Go, dan koneksi WebSocket aktif.
-- Dashboard **Grafana** *pre-provisioned* siap pakai dalam satu perintah Docker Compose.
-
----
-
-## 📂 Project Structure
-
-Mengikuti standar tata letak Go modern (**Standard Go Project Layout**):
-
-```text
-backend-swiftlead-v2/
-├── cmd/
-│   ├── api/                 # Entrypoint utama server REST & WebSocket
-│   └── seed/                # Seeder database untuk development & testing
-├── internal/
-│   ├── ai/                  # Logika deteksi anomali sensor & grading sarang
-│   ├── app/                 # Lifecycle aplikasi, bootstrapping, & graceful shutdown
-│   ├── auth/                # JWT claim parser, role verification, bcrypt hashing
-│   ├── config/              # Manajemen env & konfigurasi sistem
-│   ├── db/
-│   │   └── migrations/      # Migrasi database PostgreSQL + TimescaleDB
-│   ├── handlers/            # HTTP controller & handler REST API
-│   ├── metrics/             # Metrik exporter Prometheus
-│   ├── models/              # Domain entities, struct data, & validation tags
-│   ├── mqtt/                # Client Mosquitto, topic subscribers, & publisher
-│   ├── repository/          # Layer akses data (database queries & hypertables)
-│   ├── router/              # Definisi route HTTP & middleware pipeline
-│   ├── services/            # Core business logic (ERP, telemetry analysis, actuation)
-│   ├── storage/             # Client adapter MinIO S3
-│   └── websocket/           # WebSocket hub & client connection pool
-├── pkg/                     # Library bersama (logger, standard response, validator)
-├── docker/                  # Konfigurasi Mosquitto, Grafana, Nginx, & Prometheus
-├── loadtest/                # Stress & endurance test scripts (k6)
-├── docker-compose.yml       # Stack infrastruktur lengkap
-└── Makefile                 # Shortcut automasi build, run, test, & migrations
-```
-
----
-
-## 📡 Telemetry & Communication Spec
-
-### Ingest Payload (MQTT)
-Node ESP32 mempublikasikan data berkala ke topik `swiftlead/rbw/{rbw_id}/node/{node_id}/telemetry`:
+`swiftlead/tel/02:00:00:00:00:01` (°C, % RH, ppm NH3, dBm, Unix detik):
 
 ```json
-{
-  "timestamp": 1740000000,
-  "node_id": "NODE-RBW01-FL02-01",
-  "sensors": {
-    "temperature": 27.4,
-    "humidity": 89.2,
-    "ammonia_ppm": 2.1,
-    "battery_v": 4.12,
-    "rssi": -68
-  }
-}
+{"esp32_uid":"02:00:00:00:00:01","temp":28.50,"rh":75.20,"nh3":0.15,"rssi":-62,"timestamp":1798060000,"seq":123}
 ```
 
-### Real-Time Event Stream (WebSocket)
-Klien web/mobile mendengarkan stream event di `ws://localhost:8080/api/v1/ws`:
+Gunakan timestamp saat ini saat simulasi. Pasang `Authorization: Bearer <jwt>` saat upgrade `/api/v1/ws`. Event `sensor_reading` berisi `data.sensor_id`, `data.value`, `data.recorded_at`; beberapa JSON dapat dipisah newline. Publikasi `swiftlead/cmd/pump/set` berisi `{"action":"sprayer_set","value":1}`. Ubah mode via PATCH `/api/v1/nodes/{node_id}/pump/mode` (`{"auto_mode":false}`) sebelum kontrol manual. Satu broker per lokasi: topik kendali bersama; hanya satu pompa aktif didukung. Jangan hubungkan ke perangkat nyata. Timer dalam memori tidak bertahan setelah restart; sinkronisasi mengirim OFF. PUBACK bukan feedback perangkat. Bukan deployment multi-tenant publik.
 
-```json
-{
-  "event": "TELEMETRY_ALERT",
-  "rbw_id": "RBW-001",
-  "severity": "WARNING",
-  "message": "High ammonia level detected on Floor 2",
-  "reading": { "ammonia_ppm": 12.8, "threshold": 10.0 },
-  "action_taken": "TRIGGER_EXHAUST_FAN"
-}
+## Pengujian
+
+```sh
+go test ./...
+go test -race ./...
+go vet ./...
+go build -o bin/api ./cmd/api
 ```
 
----
-
-## 🚀 Quick Start
-
-### 1. Prerequisites
-- [Docker](https://docs.docker.com/get-docker/) & [Docker Compose](https://docs.docker.com/compose/install/)
-- [Go 1.24+](https://go.dev/dl/) *(opsional, untuk local bare-metal run)*
-
-### 2. Jalankan Seluruh Stack (One-Liner)
-```bash
-git clone https://github.com/mfuadfakhruzzaki/backend-swiftlead-v2.git
-cd backend-swiftlead-v2
-
-# Jalankan semua service (DB, TimescaleDB, MQTT, MinIO, Grafana, API)
-make docker-up
-```
-
-### 3. Verifikasi Status
-```bash
-curl http://localhost:8080/health
-# Response: {"status":"healthy","uptime":"..."}
-```
-
----
-
-## 🔌 Default Services & Ports
-
-| Layanan | Port | Default URL | Kredensial Bawaan |
-| :--- | :---: | :--- | :--- |
-| **REST API Server** | `8080` | `http://localhost:8080` | - |
-| **WebSocket Stream** | `8080` | `ws://localhost:8080/api/v1/ws` | JWT Bearer Token |
-| **TimescaleDB / PG** | `5432` | `localhost:5432` | `postgres` / `postgres` |
-| **Mosquitto MQTT** | `1883` | `tcp://localhost:1883` | Configured via TLS/Users |
-| **Grafana Dashboard** | `3000` | `http://localhost:3000` | `admin` / `swiftlet_admin` |
-| **Prometheus Metrics**| `9090` | `http://localhost:9090` | - |
-| **MinIO Console** | `9001` | `http://localhost:9001` | `minioadmin` / `minioadmin` |
-
----
-
-## 🧪 Testing & Quality Assurance
-
-```bash
-# Jalankan unit & integration test
-make test
-
-# Deteksi race conditions pada concurrency goroutine
-make test-race
-
-# Uji ketahanan beban tinggi menggunakan k6
-k6 run loadtest/stress_test.js
-```
-
----
+Simulasi integrasi menggunakan stack sementara tersendiri (`docker-compose.test.yml` di atas Compose lokal, DB tmpfs, stub AI deterministik). Lihat workflow `simulation.yml` untuk perintah lengkap. Tidak memerlukan endpoint luar atau kredensial produksi.
 
 ## 📚 Technical Documentation
 

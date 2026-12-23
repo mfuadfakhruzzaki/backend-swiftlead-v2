@@ -995,7 +995,7 @@
               ],
               "query": []
             },
-            "description": "Manual pump control. Automatically disables AI automation (pump_auto_mode=false).\nvalue: 0=off, 1=on\nduration_seconds (optional): auto-off timer in seconds (only when value=1)",
+            "description": "Manual mode required (409 in AI mode). Set auto_mode=false first. duration_seconds is optional for ON.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"action\": \"sprayer_set\",\n  \"value\": 1,\n  \"duration_seconds\": 300\n}"
@@ -1082,7 +1082,7 @@
               ],
               "query": []
             },
-            "description": "Turn pump ON for exactly duration_seconds, then auto-off. Also suspends AI automation.",
+            "description": "Manual mode required (409 in AI mode). Set auto_mode=false first. duration_seconds is optional for ON.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"action\": \"sprayer_set\",\n  \"value\": 1,\n  \"duration_seconds\": 300\n}"
@@ -1125,7 +1125,7 @@
               ],
               "query": []
             },
-            "description": "Turn pump OFF manually. Also suspends AI automation.",
+            "description": "Manual mode required (409 in AI mode). Set auto_mode=false first. duration_seconds is optional for ON.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"action\": \"sprayer_set\",\n  \"value\": 0\n}"
@@ -2719,6 +2719,36 @@
               "query": []
             },
             "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Readiness",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/ready",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ready"
+              ],
+              "query": []
+            },
+            "description": "Database and MQTT subscription readiness. Returns 503 if unavailable."
           },
           "response": []
         }

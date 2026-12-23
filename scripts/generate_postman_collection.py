@@ -165,6 +165,7 @@ node_requests = [
         "action": "audio_set_lmb",
         "value": 1
     }),
+    create_request("Pump Mode", "PATCH", "/api/v1/nodes/{{node_id}}/pump/mode", {"auto_mode": False}),
     create_request("Control Pump", "PATCH", "/api/v1/nodes/{{node_id}}/pump", {
         "action": "sprayer_set",
         "value": 1
@@ -328,6 +329,7 @@ folders.append(create_folder("WebSocket", ws_requests))
 
 # Health
 health_requests = [
+    create_request("Readiness", "GET", "/ready"),
     create_request("Health Check", "GET", "/health"),
     create_request("Prometheus Metrics", "GET", "/metrics")
 ]
@@ -365,7 +367,7 @@ print("Collection generated successfully: SwiftLead_v2.postman_collection.json")
 environment = {
     "name": "SwiftLead v2 Env",
     "values": [
-        {"key": "base_url", "value": "https://api.swiftlead.fuadfakhruz.com", "enabled": True},
+        {"key": "base_url", "value": "http://localhost:8080", "enabled": True},
         {"key": "token", "value": "", "enabled": True},
         {"key": "rbw_id", "value": "", "enabled": True},
         {"key": "node_id", "value": "", "enabled": True},

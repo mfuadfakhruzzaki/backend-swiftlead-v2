@@ -1,6 +1,6 @@
 # SwiftLead API Documentation
 
-**Base URL:** `https://api.swiftlead.fuadfakhruz.com`  
+**Base URL:** `http://localhost:8080`
 **API Version:** `v1`  
 **Prefix:** `/api/v1`
 
@@ -662,6 +662,12 @@ Reset a user's password (generates temporary password).
 **Response:** `200 OK`
 
 ---
+
+Manual control requires `auto_mode=false` (409 otherwise); `duration_seconds` is optional only for ON (0 < seconds ≤ 86400). An acknowledged MQTT publish is not hardware feedback.
+
+### PATCH `/api/v1/nodes/{node_id}/pump/mode` — Set automation
+
+Authenticated owner or admin. Body: `{"auto_mode":false}`. Missing/null flag: 400; successful update: 200. True permits AI only if enabled.
 
 ## 7. Sensor Endpoints
 
@@ -1650,7 +1656,7 @@ Connects to real-time data stream for live sensor data, alerts, and node status 
 **Connection:**
 
 ```
-wss://api.swiftlead.fuadfakhruz.com/api/v1/ws?token=<jwt_token>
+ws://localhost:8080/api/v1/ws?token=<jwt_token>
 ```
 
 ---
@@ -1682,6 +1688,10 @@ wss://api.swiftlead.fuadfakhruz.com/api/v1/ws?token=<jwt_token>
 **Response:** `200 OK` — Plain text `OK`
 
 ---
+
+### GET `/ready` — Dependency readiness
+
+200 `{"status":"ready"}` when database, MQTT subscription and any configured storage initialization are ready. Otherwise 503. This is not a hardware check.
 
 ### GET `/metrics` — Prometheus Metrics
 
