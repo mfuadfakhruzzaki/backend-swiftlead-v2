@@ -1,53 +1,33 @@
+// Command seed explicitly provisions a new admin; it never resets a password.
 package main
 
 import (
-	"context"
 	"database/sql"
-	"fmt"
-	"os"
-
 	_ "github.com/lib/pq"
-	"golang.org/x/crypto/bcrypt"
+	"github.com/swiftlead/backend-swiftlet/internal/auth"
+	"log"
+	"net/mail"
+	"os"
 )
 
 func main() {
-	// Generate hash for "admin123"
-	hash, err := bcrypt.GenerateFromPassword([]byte("admin123"), 10)
+	dsn, email, password := os.Getenv("POSTGRES_DSN"), os.Getenv("SEED_ADMIN_EMAIL"), os.Getenv("SEED_ADMIN_PASSWORD")
+	addr, err := mail.ParseAddress(email)
+	if dsn == "" || err != nil || addr.Address != email || len(password) < 16 || auth.ValidatePasswordStrength(password) != nil {
+		log.Fatal("set POSTGRES_DSN, SEED_ADMIN_EMAIL and a strong SEED_ADMIN_PASSWORD (16+ characters)")
+	}
+	hash, err := auth.HashPassword(password)
 	if err != nil {
-		fmt.Println("Error generating hash:", err)
-		os.Exit(1)
+		log.Fatal("invalid admin password")
 	}
-	hashStr := string(hash)
-	fmt.Println("Generated hash:", hashStr)
-
-	// Verify the hash works
-	if err := bcrypt.CompareHashAndPassword([]byte(hashStr), []byte("admin123")); err != nil {
-		fmt.Println("Hash verification failed:", err)
-		os.Exit(1)
-	}
-	fmt.Println("Hash verified successfully!")
-
-	// Connect to database and update
-	dbURL := os.Getenv("DATABASE_URL")
-	if dbURL == "" {
-		dbURL = "postgres://swiftlet:swiftlet@localhost:5432/swiftlet?sslmode=disable"
-	}
-
-	db, err := sql.Open("postgres", dbURL)
+	db, err := sql.Open("postgres", dsn)
 	if err != nil {
-		fmt.Println("Error connecting to database:", err)
-		os.Exit(1)
+		log.Fatal("invalid database configuration")
 	}
 	defer db.Close()
-
-	_, err = db.ExecContext(context.Background(),
-		"UPDATE users SET password_hash = $1 WHERE email = 'admin@swiftlead.id'",
-		hashStr)
+	_, err = db.Exec(`INSERT INTO users(name,email,password_hash,role) VALUES ('Administrator',$1,$2,'admin')`, email, hash)
 	if err != nil {
-		fmt.Println("Error updating password:", err)
-		os.Exit(1)
+		log.Fatal("admin creation failed; check migrations and duplicate accounts")
 	}
-
-	fmt.Println("Password updated successfully!")
-	fmt.Println("Login with: admin@swiftlead.id / admin123")
+	log.Print("admin created")
 }

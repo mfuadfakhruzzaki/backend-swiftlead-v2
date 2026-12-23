@@ -19,7 +19,7 @@ type AlertRepository interface {
 	GetByID(ctx context.Context, id string) (*models.Alert, error)
 	MarkAsRead(ctx context.Context, id string) error
 	Resolve(ctx context.Context, id, resolvedBy string) error
-	List(ctx context.Context, rbwID string, isRead, resolved *bool, limit, offset int) ([]*models.Alert, int, error)
+	List(ctx context.Context, rbwID, ownerID string, isRead, resolved *bool, limit, offset int) ([]*models.Alert, int, error)
 	ListByRBW(ctx context.Context, rbwID string, limit, offset int) ([]*models.Alert, int, error)
 	// HasUnresolved returns true if an unresolved alert of the given type already exists.
 	// Match is by sensor_id when sensorID != nil, otherwise by node_id.
@@ -90,7 +90,7 @@ func (r *alertRepository) Resolve(ctx context.Context, id, resolvedBy string) er
 	return nil
 }
 
-func (r *alertRepository) List(ctx context.Context, rbwID string, isRead, resolved *bool, limit, offset int) ([]*models.Alert, int, error) {
+func (r *alertRepository) List(ctx context.Context, rbwID, ownerID string, isRead, resolved *bool, limit, offset int) ([]*models.Alert, int, error) {
 	var alerts []*models.Alert
 	var total int
 
@@ -98,6 +98,11 @@ func (r *alertRepository) List(ctx context.Context, rbwID string, isRead, resolv
 	baseWhere := "WHERE 1=1"
 	args := []interface{}{}
 	argNum := 1
+	if ownerID != "" {
+		baseWhere += " AND rbw_id IN (SELECT id FROM rbw WHERE owner_id = $1)"
+		args = append(args, ownerID)
+		argNum++
+	}
 
 	if rbwID != "" {
 		baseWhere += fmt.Sprintf(" AND rbw_id = $%d", argNum)
@@ -157,7 +162,7 @@ func (r *alertRepository) List(ctx context.Context, rbwID string, isRead, resolv
 }
 
 func (r *alertRepository) ListByRBW(ctx context.Context, rbwID string, limit, offset int) ([]*models.Alert, int, error) {
-	return r.List(ctx, rbwID, nil, nil, limit, offset)
+	return r.List(ctx, rbwID, "", nil, nil, limit, offset)
 }
 
 func (r *alertRepository) HasUnresolved(ctx context.Context, alertType string, nodeID, sensorID *string) (bool, error) {

@@ -43,7 +43,7 @@ fi
 
 # Cleanup
 echo "🧹 Cleaning up old images..."
-docker image prune -f
+# Cleanup must be scoped to resources owned by this application.
 
 echo ""
 echo "✅ Deployment complete!"

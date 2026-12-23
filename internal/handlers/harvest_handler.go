@@ -16,11 +16,12 @@ import (
 
 // HarvestHandler handles harvest endpoints
 type HarvestHandler struct {
+	access         SiteAccess
 	harvestService *services.HarvestService
 }
 
-func NewHarvestHandler(harvestService *services.HarvestService) *HarvestHandler {
-	return &HarvestHandler{harvestService: harvestService}
+func NewHarvestHandler(harvestService *services.HarvestService, access SiteAccess) *HarvestHandler {
+	return &HarvestHandler{access: access, harvestService: harvestService}
 }
 
 // List handles GET /harvests
@@ -28,7 +29,7 @@ func (h *HarvestHandler) List(w http.ResponseWriter, r *http.Request) {
 	rbwID := r.URL.Query().Get("rbw_id")
 	page, limit := getPagination(r)
 
-	harvests, total, err := h.harvestService.List(r.Context(), rbwID, page, limit)
+	harvests, total, err := h.harvestService.List(r.Context(), rbwID, ownerFilter(r), page, limit)
 	if err != nil {
 		response.InternalError(w, "Failed to list harvests")
 		return
@@ -47,7 +48,7 @@ func (h *HarvestHandler) ListByRBW(w http.ResponseWriter, r *http.Request) {
 	rbwID := chi.URLParam(r, "rbw_id")
 	page, limit := getPagination(r)
 
-	harvests, total, err := h.harvestService.List(r.Context(), rbwID, page, limit)
+	harvests, total, err := h.harvestService.List(r.Context(), rbwID, ownerFilter(r), page, limit)
 	if err != nil {
 		response.InternalError(w, "Failed to list harvests")
 		return
@@ -76,6 +77,9 @@ func (h *HarvestHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.access.allow(w, r, req.RBWID, req.NodeID) {
+		return
+	}
 	harvest, err := h.harvestService.Create(r.Context(), claims.UserID, &req)
 	if err != nil {
 		response.InternalError(w, "Failed to create harvest")
@@ -145,7 +149,7 @@ func (h *HarvestHandler) Delete(w http.ResponseWriter, r *http.Request) {
 func (h *HarvestHandler) GetStats(w http.ResponseWriter, r *http.Request) {
 	rbwID := r.URL.Query().Get("rbw_id")
 
-	stats, err := h.harvestService.GetStats(r.Context(), rbwID)
+	stats, err := h.harvestService.GetStats(r.Context(), rbwID, ownerFilter(r))
 	if err != nil {
 		response.InternalError(w, "Failed to get harvest stats")
 		return

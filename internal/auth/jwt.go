@@ -44,7 +44,7 @@ func ValidateToken(tokenString, secret string) (*Claims, error) {
 			return nil, ErrInvalidToken
 		}
 		return []byte(secret), nil
-	})
+	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
 
 	if err != nil {
 		if errors.Is(err, jwt.ErrTokenExpired) {
@@ -54,7 +54,7 @@ func ValidateToken(tokenString, secret string) (*Claims, error) {
 	}
 
 	claims, ok := token.Claims.(*Claims)
-	if !ok || !token.Valid {
+	if !ok || !token.Valid || claims.UserID == "" || (claims.Role != "admin" && claims.Role != "technician" && claims.Role != "farmer") {
 		return nil, ErrInvalidToken
 	}
 

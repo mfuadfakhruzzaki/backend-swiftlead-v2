@@ -23,30 +23,9 @@
 
 ## 1. Informasi Koneksi
 
-### Development (Lokal)
+Compose memakai `broker:1883` pada jaringan internal saja. Username `swiftlead`, password privat dari environment, tanpa akses anonim. Hanya overlay tes lokal yang memasang port loopback 41883. Jangan hubungkan perangkat atau broker eksternal ke simulasi. Contoh Arduino/CLI di bawah adalah referensi untuk broker pengembangan terpisah, bukan konfigurasi yang bisa langsung dipakai pada stack ini. Untuk perangkat nyata harus ada TLS terverifikasi dan provisioning terpisah.
 
-| Parameter     | Nilai                    |
-| ------------- | ------------------------ |
-| **Broker**    | `tcp://localhost:1883`   |
-| **Username**  | _(kosong)_               |
-| **Password**  | _(kosong)_               |
-| **Client ID** | `esp32-<MAC_ADDRESS>`    |
-| **Keep Alive**| `30` detik               |
-
-### Production (Server)
-
-| Parameter     | Nilai                              |
-| ------------- | ---------------------------------- |
-| **Broker**    | `tcp://<SERVER_IP>:1883`           |
-| **Broker TLS**| `ssl://<SERVER_IP>:8883` (opsional)|
-| **Username**  | _(sesuai konfigurasi server)_      |
-| **Password**  | _(sesuai konfigurasi server)_      |
-| **Client ID** | `esp32-<MAC_ADDRESS>`              |
-| **QoS**       | `1` (At least once)                |
-
-> **Catatan:** Hubungi tim backend untuk mendapatkan alamat IP dan kredensial server production.
-
----
+Satu broker hanya untuk satu lokasi dan satu pompa. Kendali memakai topik bersama, bukan per MAC. API menolak kontrol manual dalam mode AI (409); ubah `auto_mode` ke false dahulu. Pesan retained diabaikan. Saat koneksi pulih, satu pompa terdaftar dengan UID diberi OFF, bukan pemulihan ON tanpa timer. Tidak ada bukti aktuasi fisik dari PUBACK.
 
 ## 2. Arsitektur Komunikasi
 
@@ -126,17 +105,9 @@ ESP32 harus mengirim data sensor dalam format JSON berikut ke topik `swiftlead/t
 - **Rekomendasi:** Kirim data setiap **5–10 detik**
 - **Minimum:** Setiap 15 menit (agar node tidak dianggap offline)
 
-### Threshold Alert di Server
+### Alert
 
-Server akan otomatis membuat alert jika nilai sensor melebihi batas:
-
-| Sensor     | Batas Bawah | Batas Atas |
-| ---------- | ----------- | ---------- |
-| Suhu (°C)  | 20.0        | 35.0       |
-| Kelembaban (%) | 60.0    | 85.0       |
-| Amonia (ppm) | -         | 25.0       |
-
----
+Anomali AI memerlukan layanan AI aktif. Nilai threshold konfigurasi bukan jaminan alert otomatis. Gunakan waktu Unix detik (maksimum 5 menit mendatang), suhu -40..125 °C, RH 0..100%, NH3 nonnegatif dan MAC identik dengan topik.
 
 ## 5. Menerima Perintah dari Server
 

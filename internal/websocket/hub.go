@@ -34,6 +34,7 @@ type Message struct {
 type broadcastMessage struct {
 	topic string
 	msg   Message
+	owner string
 	all   bool // if true, broadcast to all
 }
 
@@ -41,6 +42,7 @@ type broadcastMessage struct {
 type Client struct {
 	ID            string
 	UserID        string
+	Admin         bool
 	Conn          *websocket.Conn
 	Hub           *Hub
 	Send          chan []byte
@@ -125,6 +127,9 @@ func (h *Hub) Run() {
 			// the client would have been removed from 'targets' (which are subset of h.clients/h.topics)
 			// in the unregister case before we got here or will be processed after we finish.
 			for client := range targets {
+				if bMsg.owner != "" && !client.Admin && client.UserID != bMsg.owner {
+					continue
+				}
 				select {
 				case client.Send <- data:
 				default:
@@ -159,6 +164,9 @@ func (h *Hub) Run() {
 func (h *Hub) Subscribe(client *Client, topic string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if !h.clients[client] {
+		return
+	}
 
 	if _, ok := h.topics[topic]; !ok {
 		h.topics[topic] = make(map[*Client]bool)
@@ -223,4 +231,11 @@ func (h *Hub) GetTopicSubscriberCount(topic string) int {
 		return len(clients)
 	}
 	return 0
+}
+
+// BroadcastOwner does not trust client-selected subscriptions for access control.
+func (h *Hub) BroadcastOwner(owner string, msg Message) {
+	if owner != "" {
+		h.broadcast <- broadcastMessage{owner: owner, all: true, msg: msg}
+	}
 }

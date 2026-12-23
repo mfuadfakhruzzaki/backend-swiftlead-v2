@@ -1,0 +1,22 @@
+# Only for a fresh, isolated local simulation. Do not deploy this overlay.
+services:
+  backend:
+    environment:
+      AI_ENGINE_ENABLED: "true"
+      AI_ENGINE_URL: http://ai-stub:8000
+    depends_on:
+      ai-stub:
+        condition: service_started
+  ai-stub:
+    image: python:3.12-alpine
+    command: ["python", "-I", "/ai_stub.py"]
+    volumes:
+      - ./scripts/ai_stub.py:/ai_stub.py:ro
+  broker:
+    ports: ["127.0.0.1:41883:1883"]
+  db:
+    volumes: !override
+      - type: tmpfs
+        target: /var/lib/postgresql/data
+        tmpfs:
+          size: 536870912

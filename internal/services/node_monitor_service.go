@@ -18,6 +18,7 @@ type NodeMonitorService struct {
 	nodeRepo  repository.NodeRepository
 	alertRepo repository.AlertRepository
 	wsHub     *websocket.Hub
+	RBWs      repository.RBWRepository
 	cfg       *config.Config
 	cancel    context.CancelFunc
 }
@@ -119,7 +120,9 @@ func (s *NodeMonitorService) broadcastAlert(alert *models.Alert) {
 		"message":    alert.Message,
 		"created_at": alert.CreatedAt.Format(time.RFC3339),
 	})
-	s.wsHub.BroadcastAll(websocket.Message{
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	notifyOwner(ctx, s.RBWs, s.wsHub, alert.RBWID, websocket.Message{
 		Type:      "new_alert",
 		Data:      data,
 		Timestamp: time.Now(),

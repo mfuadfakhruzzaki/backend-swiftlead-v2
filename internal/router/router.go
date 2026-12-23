@@ -1,7 +1,9 @@
 package router
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -13,6 +15,7 @@ import (
 	"github.com/swiftlead/backend-swiftlet/internal/config"
 	"github.com/swiftlead/backend-swiftlet/internal/metrics"
 	"github.com/swiftlead/backend-swiftlet/internal/models"
+	"github.com/swiftlead/backend-swiftlet/pkg/response"
 )
 
 // New creates a new router with middleware
@@ -22,7 +25,7 @@ func New(cfg *config.Config) *chi.Mux {
 	// Middleware stack
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
-	r.Use(middleware.Logger)
+	// Do not log query strings: browser WebSocket clients may carry a token.
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(cfg.RequestTimeout))
 	r.Use(metrics.PrometheusMiddleware)
@@ -47,6 +50,16 @@ func SetupRoutes(r *chi.Mux, cfg *config.Config, c *app.Container) {
 		w.Write([]byte("OK"))
 	})
 
+	r.Get("/ready", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if c.DB == nil || c.DB.PingContext(ctx) != nil || c.MQTT == nil || !c.MQTT.IsConnected() || (cfg.MinIOEndpoint != "" && c.Storage == nil) {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"status":"ready"}`))
+	})
 	// Prometheus metrics
 	r.Handle("/metrics", promhttp.Handler())
 
@@ -73,61 +86,61 @@ func SetupRoutes(r *chi.Mux, cfg *config.Config, c *app.Container) {
 			r.Route("/rbw", func(r chi.Router) {
 				r.Get("/", c.RBWHandler.List)
 				r.Post("/", c.RBWHandler.Create)
-				r.Get("/{rbw_id}", c.RBWHandler.Get)
-				r.Patch("/{rbw_id}", c.RBWHandler.Update)
-				r.Delete("/{rbw_id}", c.RBWHandler.Delete)
+				r.With(resourceAccess(c)).Get("/{rbw_id}", c.RBWHandler.Get)
+				r.With(resourceAccess(c)).Patch("/{rbw_id}", c.RBWHandler.Update)
+				r.With(resourceAccess(c)).Delete("/{rbw_id}", c.RBWHandler.Delete)
 
 				// Nested routes
-				r.Get("/{rbw_id}/nodes", c.NodeHandler.ListByRBW)
-				r.Post("/{rbw_id}/nodes", c.NodeHandler.Create)
-				r.Get("/{rbw_id}/alerts", c.AlertHandler.ListByRBW)
-				r.Get("/{rbw_id}/harvests", c.HarvestHandler.ListByRBW)
-				r.Get("/{rbw_id}/transactions", c.TransactionHandler.ListByRBW)
+				r.With(resourceAccess(c)).Get("/{rbw_id}/nodes", c.NodeHandler.ListByRBW)
+				r.With(resourceAccess(c)).Post("/{rbw_id}/nodes", c.NodeHandler.Create)
+				r.With(resourceAccess(c)).Get("/{rbw_id}/alerts", c.AlertHandler.ListByRBW)
+				r.With(resourceAccess(c)).Get("/{rbw_id}/harvests", c.HarvestHandler.ListByRBW)
+				r.With(resourceAccess(c)).Get("/{rbw_id}/transactions", c.TransactionHandler.ListByRBW)
 			})
 
 			// Node routes
 			r.Route("/nodes", func(r chi.Router) {
-				r.Get("/{node_id}", c.NodeHandler.Get)
-				r.Patch("/{node_id}", c.NodeHandler.Update)
-				r.Delete("/{node_id}", c.NodeHandler.Delete)
-				r.Get("/{node_id}/sensors", c.NodeHandler.ListSensors)
-				r.Post("/{node_id}/sensors", c.NodeHandler.CreateSensor)
+				r.With(resourceAccess(c)).Get("/{node_id}", c.NodeHandler.Get)
+				r.With(resourceAccess(c)).Patch("/{node_id}", c.NodeHandler.Update)
+				r.With(resourceAccess(c)).Delete("/{node_id}", c.NodeHandler.Delete)
+				r.With(resourceAccess(c)).Get("/{node_id}/sensors", c.NodeHandler.ListSensors)
+				r.With(resourceAccess(c)).Post("/{node_id}/sensors", c.NodeHandler.CreateSensor)
 
 				// Audio control routes
-				r.Get("/{node_id}/audio", c.AudioHandler.GetAudioState)
-				r.Patch("/{node_id}/audio", c.AudioHandler.ControlAudio)
-				r.Patch("/{node_id}/pump", c.AudioHandler.ControlPump)
-				r.Patch("/{node_id}/pump/mode", c.AudioHandler.TogglePumpMode)
+				r.With(resourceAccess(c)).Get("/{node_id}/audio", c.AudioHandler.GetAudioState)
+				r.With(resourceAccess(c)).Patch("/{node_id}/audio", c.AudioHandler.ControlAudio)
+				r.With(resourceAccess(c)).Patch("/{node_id}/pump", c.AudioHandler.ControlPump)
+				r.With(resourceAccess(c)).Patch("/{node_id}/pump/mode", c.AudioHandler.TogglePumpMode)
 
 				// AI endpoints using real-time sensor data from DB (no body needed)
-				r.Post("/{node_id}/ai/analyze", c.AIHandler.AnalyzeNode)
-				r.Post("/{node_id}/ai/predict-pump", c.AIHandler.PredictPumpNode)
-				r.Post("/{node_id}/ai/predict-grade", c.AIHandler.PredictGradeNode)
-				r.Post("/{node_id}/ai/anomaly-detect", c.AIHandler.AnomalyDetectNode)
+				r.With(resourceAccess(c)).Post("/{node_id}/ai/analyze", c.AIHandler.AnalyzeNode)
+				r.With(resourceAccess(c)).Post("/{node_id}/ai/predict-pump", c.AIHandler.PredictPumpNode)
+				r.With(resourceAccess(c)).Post("/{node_id}/ai/predict-grade", c.AIHandler.PredictGradeNode)
+				r.With(resourceAccess(c)).Post("/{node_id}/ai/anomaly-detect", c.AIHandler.AnomalyDetectNode)
 			})
 
 			// Sensor routes
 			r.Route("/sensors", func(r chi.Router) {
-				r.Get("/{sensor_id}", c.SensorHandler.Get)
-				r.Patch("/{sensor_id}", c.SensorHandler.Update)
-				r.Get("/{sensor_id}/readings", c.SensorHandler.GetReadings)
-				r.Post("/{sensor_id}/readings", c.SensorHandler.CreateReading)
-				r.Get("/{sensor_id}/trend", c.SensorHandler.GetTrend)
+				r.With(resourceAccess(c)).Get("/{sensor_id}", c.SensorHandler.Get)
+				r.With(resourceAccess(c)).Patch("/{sensor_id}", c.SensorHandler.Update)
+				r.With(resourceAccess(c)).Get("/{sensor_id}/readings", c.SensorHandler.GetReadings)
+				r.With(resourceAccess(c)).Post("/{sensor_id}/readings", c.SensorHandler.CreateReading)
+				r.With(resourceAccess(c)).Get("/{sensor_id}/trend", c.SensorHandler.GetTrend)
 			})
 
 			// Alert routes
 			r.Route("/alerts", func(r chi.Router) {
 				r.Get("/", c.AlertHandler.List)
-				r.Patch("/{alert_id}/read", c.AlertHandler.MarkAsRead)
-				r.Patch("/{alert_id}/resolve", c.AlertHandler.Resolve)
+				r.With(recordAccess(c, "Alert")).Patch("/{alert_id}/read", c.AlertHandler.MarkAsRead)
+				r.With(recordAccess(c, "Alert")).Patch("/{alert_id}/resolve", c.AlertHandler.Resolve)
 			})
 
 			// Service request routes
 			r.Route("/service-requests", func(r chi.Router) {
 				r.Get("/", c.ServiceRequestHandler.List)
 				r.Post("/", c.ServiceRequestHandler.Create)
-				r.Get("/{id}", c.ServiceRequestHandler.Get)
-				r.Patch("/{id}", c.ServiceRequestHandler.Update)
+				r.With(recordAccess(c, "ServiceRequest")).Get("/{id}", c.ServiceRequestHandler.Get)
+				r.With(recordAccess(c, "ServiceRequest")).Patch("/{id}", c.ServiceRequestHandler.Update)
 			})
 
 			// Harvest routes (full CRUD)
@@ -135,17 +148,17 @@ func SetupRoutes(r *chi.Mux, cfg *config.Config, c *app.Container) {
 				r.Get("/", c.HarvestHandler.List)
 				r.Post("/", c.HarvestHandler.Create)
 				r.Get("/stats", c.HarvestHandler.GetStats)
-				r.Get("/{id}", c.HarvestHandler.Get)
-				r.Patch("/{id}", c.HarvestHandler.Update)
-				r.Delete("/{id}", c.HarvestHandler.Delete)
+				r.With(recordAccess(c, "Harvest")).Get("/{id}", c.HarvestHandler.Get)
+				r.With(recordAccess(c, "Harvest")).Patch("/{id}", c.HarvestHandler.Update)
+				r.With(recordAccess(c, "Harvest")).Delete("/{id}", c.HarvestHandler.Delete)
 			})
 
 			// Transaction routes (full CRUD)
 			r.Route("/transactions", func(r chi.Router) {
 				r.Post("/", c.TransactionHandler.Create)
-				r.Get("/{id}", c.TransactionHandler.Get)
-				r.Patch("/{id}", c.TransactionHandler.Update)
-				r.Delete("/{id}", c.TransactionHandler.Delete)
+				r.With(recordAccess(c, "Transaction")).Get("/{id}", c.TransactionHandler.Get)
+				r.With(recordAccess(c, "Transaction")).Patch("/{id}", c.TransactionHandler.Update)
+				r.With(recordAccess(c, "Transaction")).Delete("/{id}", c.TransactionHandler.Delete)
 			})
 
 			// Transaction category routes
@@ -174,7 +187,7 @@ func SetupRoutes(r *chi.Mux, cfg *config.Config, c *app.Container) {
 					}
 					c.UploadHandler.UploadAvatar(w, r)
 				})
-				r.Post("/rbw/{rbw_id}/photo", func(w http.ResponseWriter, r *http.Request) {
+				r.With(resourceAccess(c)).Post("/rbw/{rbw_id}/photo", func(w http.ResponseWriter, r *http.Request) {
 					if c.UploadHandler == nil {
 						http.Error(w, "Storage not available", http.StatusServiceUnavailable)
 						return
@@ -203,4 +216,92 @@ func SetupRoutes(r *chi.Mux, cfg *config.Config, c *app.Container) {
 			r.Get("/ws/stats", c.WSHandler.Stats)
 		})
 	})
+}
+
+// Resolve ownership from the stored relationship, never from a request body.
+func resourceAccess(c *app.Container) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims := auth.GetUserFromContext(r.Context())
+			if claims == nil {
+				http.Error(w, "unauthorized", 401)
+				return
+			}
+			if claims.Role != models.RoleAdmin {
+				rbwID, nodeID, sensorID := chi.URLParam(r, "rbw_id"), chi.URLParam(r, "node_id"), chi.URLParam(r, "sensor_id")
+				if sensorID != "" {
+					sensor, err := c.SensorRepo.GetByID(r.Context(), sensorID)
+					if err != nil {
+						response.NotFound(w, "Sensor unavailable")
+						return
+					}
+					nodeID = sensor.NodeID
+				}
+				if nodeID != "" {
+					node, err := c.NodeRepo.GetByID(r.Context(), nodeID)
+					if err != nil {
+						response.NotFound(w, "Node unavailable")
+						return
+					}
+					rbwID = node.RBWID
+				}
+				if rbwID != "" && !c.RBWService.CheckOwnership(r.Context(), rbwID, claims.UserID, claims.Role) {
+					response.Forbidden(w, "Site access denied")
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// Authorize stored parent relationships before dispatching detail routes.
+func recordAccess(c *app.Container, kind string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims := auth.GetUserFromContext(r.Context())
+			if claims == nil {
+				response.Unauthorized(w, "Authentication required")
+				return
+			}
+			if claims.Role == models.RoleAdmin {
+				next.ServeHTTP(w, r)
+				return
+			}
+			ctx := r.Context()
+			id := chi.URLParam(r, "id")
+			site := ""
+			allowed := false
+			switch kind {
+			case "Alert":
+				v, err := c.AlertRepo.GetByID(ctx, chi.URLParam(r, "alert_id"))
+				if err == nil {
+					site = v.RBWID
+				}
+			case "Harvest":
+				v, err := c.HarvestRepo.GetByID(ctx, id)
+				if err == nil {
+					site = v.RBWID
+				}
+			case "Transaction":
+				v, err := c.TransactionRepo.GetByID(ctx, id)
+				if err == nil {
+					site = v.RBWID
+				}
+			case "ServiceRequest":
+				v, err := c.ServiceRequestRepo.GetByID(ctx, id)
+				if err == nil {
+					allowed = (claims.Role == models.RoleFarmer && claims.UserID == v.RequestBy) || (claims.Role == models.RoleTechnician && v.AssignedTo != nil && claims.UserID == *v.AssignedTo)
+				}
+			}
+			if site != "" {
+				allowed = c.RBWService.CheckOwnership(ctx, site, claims.UserID, claims.Role)
+			}
+			if !allowed {
+				response.NotFound(w, "Resource unavailable")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }

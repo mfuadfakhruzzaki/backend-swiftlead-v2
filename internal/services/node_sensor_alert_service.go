@@ -159,9 +159,9 @@ func (s *AlertService) Resolve(ctx context.Context, id, resolvedBy string) error
 	return s.repo.Resolve(ctx, id, resolvedBy)
 }
 
-func (s *AlertService) List(ctx context.Context, rbwID string, isRead, resolved *bool, page, limit int) ([]*models.Alert, int, error) {
+func (s *AlertService) List(ctx context.Context, rbwID, ownerID string, isRead, resolved *bool, page, limit int) ([]*models.Alert, int, error) {
 	offset := (page - 1) * limit
-	return s.repo.List(ctx, rbwID, isRead, resolved, limit, offset)
+	return s.repo.List(ctx, rbwID, ownerID, isRead, resolved, limit, offset)
 }
 
 func (s *AlertService) ListByRBW(ctx context.Context, rbwID string, page, limit int) ([]*models.Alert, int, error) {

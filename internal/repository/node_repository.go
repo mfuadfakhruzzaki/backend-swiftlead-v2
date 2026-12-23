@@ -12,6 +12,7 @@ import (
 )
 
 var (
+	ErrNodeConflict = errors.New("duplicate node code or active UID")
 	ErrNodeNotFound = errors.New("node not found")
 )
 
@@ -52,13 +53,16 @@ func (r *nodeRepository) Create(ctx context.Context, node *models.Node) error {
 	query := `
 		INSERT INTO nodes (rbw_id, node_type, node_code, esp32_uid, has_audio, has_pump)
 		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id, status_node, created_at, updated_at
+		RETURNING id, status_node, pump_auto_mode, created_at, updated_at
 	`
 	err := r.db.QueryRowContext(ctx, query,
 		node.RBWID, node.NodeType, node.NodeCode, node.ESP32UID,
 		node.HasAudio, node.HasPump,
-	).Scan(&node.ID, &node.StatusNode, &node.CreatedAt, &node.UpdatedAt)
+	).Scan(&node.ID, &node.StatusNode, &node.PumpAutoMode, &node.CreatedAt, &node.UpdatedAt)
 
+	if isUniqueViolation(err) {
+		return ErrNodeConflict
+	}
 	return err
 }
 
@@ -93,11 +97,11 @@ func (r *nodeRepository) GetByESP32UID(ctx context.Context, esp32UID string) (*m
 		SELECT id, rbw_id, node_type, node_code, esp32_uid, status_node, last_seen,
 		       has_audio, state_audio_lmb, state_audio_nest, has_pump, state_pump,
 		       pump_auto_mode, installed_at, uninstalled_at, created_at, updated_at
-		FROM nodes 
-		WHERE REPLACE(esp32_uid, ':', '') = $1 OR esp32_uid = $2
+		FROM nodes
+		WHERE UPPER(REPLACE(esp32_uid, ':', '')) = UPPER($1) AND uninstalled_at IS NULL
 	`
 	node := &models.Node{}
-	err := r.db.QueryRowContext(ctx, query, normalized, esp32UID).Scan(
+	err := r.db.QueryRowContext(ctx, query, normalized).Scan(
 		&node.ID, &node.RBWID, &node.NodeType, &node.NodeCode, &node.ESP32UID,
 		&node.StatusNode, &node.LastSeen, &node.HasAudio, &node.StateAudioLMB,
 		&node.StateAudioNest, &node.HasPump, &node.StatePump,
@@ -124,6 +128,9 @@ func (r *nodeRepository) Update(ctx context.Context, node *models.Node) error {
 	).Scan(&node.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return ErrNodeNotFound
+	}
+	if isUniqueViolation(err) {
+		return ErrNodeConflict
 	}
 	return err
 }

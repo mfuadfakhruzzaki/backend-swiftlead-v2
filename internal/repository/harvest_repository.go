@@ -18,9 +18,9 @@ type HarvestRepository interface {
 	GetByID(ctx context.Context, id string) (*models.Harvest, error)
 	Update(ctx context.Context, harvest *models.Harvest) error
 	Delete(ctx context.Context, id string) error
-	List(ctx context.Context, rbwID string, limit, offset int) ([]*models.Harvest, int, error)
+	List(ctx context.Context, rbwID, ownerID string, limit, offset int) ([]*models.Harvest, int, error)
 	GetLastHarvest(ctx context.Context, rbwID string, floorNo int) (*models.Harvest, error)
-	GetStats(ctx context.Context, rbwID string) (*models.HarvestStats, error)
+	GetStats(ctx context.Context, rbwID, ownerID string) (*models.HarvestStats, error)
 }
 
 type harvestRepository struct {
@@ -93,12 +93,13 @@ func (r *harvestRepository) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *harvestRepository) List(ctx context.Context, rbwID string, limit, offset int) ([]*models.Harvest, int, error) {
+func (r *harvestRepository) List(ctx context.Context, rbwID, ownerID string, limit, offset int) ([]*models.Harvest, int, error) {
 	var harvests []*models.Harvest
 	var total int
 
-	countQuery := `SELECT COUNT(*) FROM harvests WHERE (NULLIF($1, '') IS NULL OR rbw_id = NULLIF($1, '')::uuid)`
-	if err := r.db.QueryRowContext(ctx, countQuery, rbwID).Scan(&total); err != nil {
+	countQuery := `SELECT COUNT(*) FROM harvests WHERE (NULLIF($1, '') IS NULL OR rbw_id = NULLIF($1, '')::uuid)
+ AND (NULLIF($2,'') IS NULL OR rbw_id IN (SELECT id FROM rbw WHERE owner_id = NULLIF($2,'')::uuid))`
+	if err := r.db.QueryRowContext(ctx, countQuery, rbwID, ownerID).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
@@ -107,10 +108,11 @@ func (r *harvestRepository) List(ctx context.Context, rbwID string, limit, offse
 		       grade, notes, created_by, cycle_days, created_at, updated_at
 		FROM harvests 
 		WHERE (NULLIF($1, '') IS NULL OR rbw_id = NULLIF($1, '')::uuid)
+ AND (NULLIF($2,'') IS NULL OR rbw_id IN (SELECT id FROM rbw WHERE owner_id = NULLIF($2,'')::uuid))
 		ORDER BY harvested_at DESC
-		LIMIT $2 OFFSET $3
+		LIMIT $3 OFFSET $4
 	`
-	rows, err := r.db.QueryContext(ctx, query, rbwID, limit, offset)
+	rows, err := r.db.QueryContext(ctx, query, rbwID, ownerID, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -154,7 +156,7 @@ func (r *harvestRepository) GetLastHarvest(ctx context.Context, rbwID string, fl
 	return harvest, err
 }
 
-func (r *harvestRepository) GetStats(ctx context.Context, rbwID string) (*models.HarvestStats, error) {
+func (r *harvestRepository) GetStats(ctx context.Context, rbwID, ownerID string) (*models.HarvestStats, error) {
 	query := `
 		SELECT 
 			COUNT(*) as total_harvests,
@@ -165,9 +167,10 @@ func (r *harvestRepository) GetStats(ctx context.Context, rbwID string) (*models
 			COALESCE(AVG(cycle_days), 0) as avg_cycle_days
 		FROM harvests 
 		WHERE (NULLIF($1, '') IS NULL OR rbw_id = NULLIF($1, '')::uuid)
+ AND (NULLIF($2,'') IS NULL OR rbw_id IN (SELECT id FROM rbw WHERE owner_id = NULLIF($2,'')::uuid))
 	`
 	stats := &models.HarvestStats{}
-	err := r.db.QueryRowContext(ctx, query, rbwID).Scan(
+	err := r.db.QueryRowContext(ctx, query, rbwID, ownerID).Scan(
 		&stats.TotalHarvests, &stats.TotalNests, &stats.TotalWeightKg,
 		&stats.AvgNestsPerHarvest, &stats.AvgWeightKg, &stats.AvgCycleDays,
 	)

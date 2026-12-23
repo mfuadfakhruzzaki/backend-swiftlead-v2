@@ -59,6 +59,13 @@ func (h *RBWHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Code == "" || len(req.Code) > 50 || req.Name == "" || len(req.Name) > 255 || req.TotalFloors < 0 {
+		response.BadRequest(w, "Invalid RBW")
+		return
+	}
+	if req.TotalFloors == 0 {
+		req.TotalFloors = 1
+	}
 	rbw, err := h.rbwService.Create(r.Context(), claims.UserID, &req)
 	if err != nil {
 		if err == repository.ErrRBWAlreadyExists {

@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -38,7 +39,10 @@ func (s *HarvestService) Create(ctx context.Context, createdBy string, req *mode
 
 	// Calculate cycle days from last harvest
 	lastHarvest, err := s.repo.GetLastHarvest(ctx, req.RBWID, req.FloorNo)
-	if err == nil && lastHarvest != nil {
+	if err != nil {
+		return nil, fmt.Errorf("read previous harvest: %w", err)
+	}
+	if lastHarvest != nil && !harvest.HarvestedAt.Before(lastHarvest.HarvestedAt) {
 		days := int(harvest.HarvestedAt.Sub(lastHarvest.HarvestedAt).Hours() / 24)
 		harvest.CycleDays = &days
 	}
@@ -46,13 +50,22 @@ func (s *HarvestService) Create(ctx context.Context, createdBy string, req *mode
 	// AI grade prediction if no grade provided
 	if harvest.Grade == nil || *harvest.Grade == "" {
 		if s.aiClient != nil && s.aiClient.IsEnabled() {
-			gradeResp, err := s.aiClient.PredictGrade(ctx, &ai.GradePredictionRequest{
-				RBWID: req.RBWID,
-			})
+			prediction := ai.GradePredictionRequest{RBWID: req.RBWID, FloorNo: req.FloorNo, NestsCount: req.NestsCount, DaysSinceHarvest: harvest.CycleDays}
+			if req.NodeID != nil {
+				prediction.NodeID = *req.NodeID
+			}
+			if req.WeightKg != nil {
+				prediction.WeightKg = *req.WeightKg
+			}
+			gradeResp, err := s.aiClient.PredictGrade(ctx, &prediction)
 			if err == nil && gradeResp != nil {
 				dbGrade := ai.MapGradeToDBEnum(gradeResp.Grade)
-				harvest.Grade = &dbGrade
-				logger.Info("AI predicted harvest grade: %s (confidence: %.2f)", gradeResp.Grade, gradeResp.Confidence)
+				switch dbGrade {
+				case models.HarvestGradeGood, models.HarvestGradeMedium, models.HarvestGradePoor:
+					harvest.Grade = &dbGrade
+				default:
+					logger.Warn("Ignored unsupported harvest grade")
+				}
 			}
 		}
 	}
@@ -97,13 +110,13 @@ func (s *HarvestService) Delete(ctx context.Context, id string) error {
 	return s.repo.Delete(ctx, id)
 }
 
-func (s *HarvestService) List(ctx context.Context, rbwID string, page, limit int) ([]*models.Harvest, int, error) {
+func (s *HarvestService) List(ctx context.Context, rbwID, ownerID string, page, limit int) ([]*models.Harvest, int, error) {
 	offset := (page - 1) * limit
-	return s.repo.List(ctx, rbwID, limit, offset)
+	return s.repo.List(ctx, rbwID, ownerID, limit, offset)
 }
 
-func (s *HarvestService) GetStats(ctx context.Context, rbwID string) (*models.HarvestStats, error) {
-	return s.repo.GetStats(ctx, rbwID)
+func (s *HarvestService) GetStats(ctx context.Context, rbwID, ownerID string) (*models.HarvestStats, error) {
+	return s.repo.GetStats(ctx, rbwID, ownerID)
 }
 
 // ServiceRequestService handles service request business logic
@@ -142,6 +155,23 @@ func (s *ServiceRequestService) Update(ctx context.Context, id string, req *mode
 		return nil, err
 	}
 
+	if userRole != models.RoleAdmin {
+		if req.AssignedTo != nil {
+			return nil, ErrServiceAccess
+		}
+		switch userRole {
+		case models.RoleFarmer:
+			if sr.RequestBy != userID || req.Resolution != nil || req.ScheduleDate != nil || (req.Status != nil && *req.Status != models.ServiceStatusPending && *req.Status != models.ServiceStatusCancelled) {
+				return nil, ErrServiceAccess
+			}
+		case models.RoleTechnician:
+			if sr.AssignedTo == nil || *sr.AssignedTo != userID || (req.Status != nil && *req.Status != models.ServiceStatusInProgress && *req.Status != models.ServiceStatusResolved) {
+				return nil, ErrServiceAccess
+			}
+		default:
+			return nil, ErrServiceAccess
+		}
+	}
 	if req.Status != nil {
 		sr.Status = *req.Status
 		// Set approved_by if status changes to approved
@@ -313,3 +343,5 @@ func (s *TransactionService) GenerateStatement(ctx context.Context, rbwID string
 		Expenses:     expenses,
 	}, nil
 }
+
+var ErrServiceAccess = errors.New("forbidden service request change")

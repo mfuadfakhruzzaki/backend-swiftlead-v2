@@ -24,7 +24,8 @@ func NewClient(baseURL string, timeout int, enabled bool) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
 		httpClient: &http.Client{
-			Timeout: time.Duration(timeout) * time.Second,
+			Timeout:       time.Duration(timeout) * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		enabled: enabled,
 	}
@@ -158,17 +159,17 @@ func (c *Client) Analyze(ctx context.Context, req *AnalyzeRequest) (*AnalyzeResp
 
 	// Map to /v2/decide request format
 	body := struct {
-		NodeID      string  `json:"node_id"`
+		NodeID       string  `json:"node_id"`
 		TemperatureC float64 `json:"temperature_c"`
-		HumidityRH  float64 `json:"humidity_rh"`
-		NH3PPM      float64 `json:"nh3_ppm"`
-		UseBuffer   bool    `json:"use_buffer"`
+		HumidityRH   float64 `json:"humidity_rh"`
+		NH3PPM       float64 `json:"nh3_ppm"`
+		UseBuffer    bool    `json:"use_buffer"`
 	}{
-		NodeID:      req.NodeID,
+		NodeID:       req.NodeID,
 		TemperatureC: req.Temperature,
-		HumidityRH:  req.Humidity,
-		NH3PPM:      req.Ammonia,
-		UseBuffer:   true,
+		HumidityRH:   req.Humidity,
+		NH3PPM:       req.Ammonia,
+		UseBuffer:    true,
 	}
 
 	resp, err := c.doRequest(ctx, "POST", "/v2/decide", body)
@@ -238,12 +239,14 @@ func (c *Client) DecideRealtime(ctx context.Context, nodeID string, temp, humid,
 	}
 	defer resp.Body.Close()
 
-	var raw aiDecideV2Response
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
-		logger.Warn("AI v2/decide decode failed: %v", err)
-		return nil, nil
+	var raw struct {
+		aiDecideV2Response
+		Decision *bool `json:"sprayer_on"`
 	}
-
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil || raw.Decision == nil {
+		return nil, fmt.Errorf("invalid AI decision")
+	}
+	raw.SprayerOn = *raw.Decision
 	verdict := "normal"
 	if v, ok := raw.Anomaly["verdict"].(string); ok {
 		verdict = v
@@ -366,7 +369,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body interf
 		return nil, err
 	}
 
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		resp.Body.Close()
 		return nil, fmt.Errorf("AI Engine returned status %d", resp.StatusCode)
 	}

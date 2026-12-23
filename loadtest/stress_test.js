@@ -6,9 +6,10 @@ import { SharedArray } from 'k6/data';
 // ============================================================
 // CONFIG - Sesuaikan sebelum run
 // ============================================================
-const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
-const AUTH_EMAIL = __ENV.AUTH_EMAIL || 'admin@swiftlead.com';
-const AUTH_PASSWORD = __ENV.AUTH_PASSWORD || 'password123';
+const BASE_URL = 'http://127.0.0.1:8080';
+const AUTH_EMAIL = __ENV.AUTH_EMAIL;
+const AUTH_PASSWORD = __ENV.AUTH_PASSWORD;
+if (!AUTH_EMAIL || !AUTH_PASSWORD || __ENV.LOCAL_DISPOSABLE !== 'yes') throw new Error('Requires an isolated local test fixture');
 
 // ============================================================
 // CUSTOM METRICS

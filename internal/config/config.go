@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"math"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -45,7 +47,7 @@ type Config struct {
 	MQTTCACert         string // Path to CA certificate
 	MQTTClientCert     string // Path to client certificate
 	MQTTClientKey      string // Path to client private key
-	MQTTSkipVerify     bool   // Skip server certificate verification
+	MQTTSkipVerify     bool   // Legacy option, rejected by Validate
 
 	// AI Engine
 	AIEngineURL     string
@@ -117,8 +119,6 @@ func Load() *Config {
 		MQTTPassword:       getEnv("MQTT_PASSWORD", ""),
 		MQTTClientID:       getEnv("MQTT_CLIENT_ID", "swiftlet-backend"),
 		MQTTTopicPrefix:    getEnv("MQTT_TOPIC_PREFIX", "swiftlead/tel"),
-		// MQTTCmdPrefix is derived by convention: swiftlead/cmd/{esp32uid}/pump/set
-		// Each pump ESP32 must subscribe to its own subtopic under this prefix.
 		MQTTKeepAlive:      getEnvInt("MQTT_KEEPALIVE", 30),
 		MQTTConnectTimeout: getEnvInt("MQTT_CONNECT_TIMEOUT", 5),
 		MQTTUseTLS:         getEnvBool("MQTT_USE_TLS", false),
@@ -139,7 +139,7 @@ func Load() *Config {
 		CORSAllowedOrigins:   getEnvSlice("CORS_ALLOWED_ORIGINS", []string{"*"}),
 		CORSAllowedMethods:   getEnvSlice("CORS_ALLOWED_METHODS", []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}),
 		CORSAllowedHeaders:   getEnvSlice("CORS_ALLOWED_HEADERS", []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token"}),
-		CORSAllowCredentials: getEnvBool("CORS_ALLOW_CREDENTIALS", true),
+		CORSAllowCredentials: getEnvBool("CORS_ALLOW_CREDENTIALS", false),
 
 		// Sensor Thresholds
 		TempHighThreshold:           getEnvFloat("TEMP_HIGH_THRESHOLD", 35.0),
@@ -179,20 +179,47 @@ func (c *Config) Validate() error {
 	if c.PostgresDSN == "" {
 		return fmt.Errorf("POSTGRES_DSN is required")
 	}
-	if c.JWTSecret == "" {
-		return fmt.Errorf("JWT_SECRET is required")
+	if len(strings.TrimSpace(c.JWTSecret)) < 32 {
+		return fmt.Errorf("JWT_SECRET must be at least 32 characters")
 	}
-	if c.MinIOEndpoint == "" {
-		return fmt.Errorf("MINIO_ENDPOINT is required")
+	if c.MinIOEndpoint != "" || c.MinIOAccessKey != "" || c.MinIOSecretKey != "" {
+		if c.MinIOEndpoint == "" || c.MinIOAccessKey == "" || c.MinIOSecretKey == "" {
+			return fmt.Errorf("MinIO requires endpoint, access key and secret key together")
+		}
 	}
-	if c.MinIOAccessKey == "" {
-		return fmt.Errorf("MINIO_ACCESS_KEY is required")
+	broker, err := url.Parse(c.MQTTBroker)
+	if err != nil || broker.Hostname() == "" || broker.User != nil {
+		return fmt.Errorf("MQTT_BROKER must have a host and no embedded credentials")
 	}
-	if c.MinIOSecretKey == "" {
-		return fmt.Errorf("MINIO_SECRET_KEY is required")
+	switch broker.Scheme {
+	case "tcp", "mqtt", "ws":
+		if c.MQTTUseTLS {
+			return fmt.Errorf("TLS requires ssl:// or wss://")
+		}
+	case "ssl", "tls", "mqtts", "wss", "mqtt+ssl", "tcps":
+		if !c.MQTTUseTLS {
+			return fmt.Errorf("set MQTT_USE_TLS for a secure broker")
+		}
+	default:
+		return fmt.Errorf("unsupported MQTT broker scheme")
 	}
-	if c.MQTTBroker == "" {
-		return fmt.Errorf("MQTT_BROKER is required")
+	if c.MQTTSkipVerify {
+		return fmt.Errorf("MQTT certificate verification is mandatory")
+	}
+	if (c.MQTTClientCert == "") != (c.MQTTClientKey == "") || (!c.MQTTUseTLS && (c.MQTTClientCert != "" || c.MQTTCACert != "")) {
+		return fmt.Errorf("MQTT TLS requires a complete client pair when supplied")
+	}
+	if (c.MQTTUsername == "") != (c.MQTTPassword == "") || (c.IsProduction() && c.MQTTUsername == "" && c.MQTTClientCert == "") {
+		return fmt.Errorf("incomplete MQTT credentials")
+	}
+	if c.MQTTConnectTimeout <= 0 || c.MQTTKeepAlive <= 0 || c.JWTExpirationHours <= 0 || math.IsNaN(c.PumpAutoOffSeconds) || c.PumpAutoOffSeconds < 0 || c.PumpAutoOffSeconds > 86400 {
+		return fmt.Errorf("invalid timeout or expiration")
+	}
+	if c.AIEngineEnabled {
+		u, err := url.Parse(c.AIEngineURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || c.AIEngineTimeout <= 0 {
+			return fmt.Errorf("invalid AI endpoint or timeout")
+		}
 	}
 	return nil
 }

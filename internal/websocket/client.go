@@ -126,6 +126,11 @@ func (c *Client) WritePump() {
 }
 
 func (c *Client) sendPong() {
+	c.Hub.mu.RLock()
+	defer c.Hub.mu.RUnlock()
+	if !c.Hub.clients[c] {
+		return
+	}
 	msg := Message{
 		Type:      MessageTypePong,
 		Timestamp: time.Now(),
