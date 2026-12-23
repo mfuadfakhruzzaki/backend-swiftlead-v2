@@ -187,7 +187,7 @@ Register a new user (defaults to `farmer` role).
   "success": true,
   "message": "Login successful",
   "data": {
-    "token": "eyJhbGciOiJIUzI1NiIs...",
+    "token": "<issued-jwt>",
     "user": {
       "id": "uuid",
       "name": "John Doe",
