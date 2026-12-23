@@ -1,12 +1,12 @@
 #!/bin/bash
 # ================================================================
 # SwiftLead API Production Endpoint Test Suite
-# Target: https://api.swiftlead.fuadfakhruz.com
+# Historical, mutating suite. Local disposable stack only.
 # ================================================================
 
 set -euo pipefail
 
-BASE_URL="https://api.swiftlead.fuadfakhruz.com"
+BASE_URL="http://127.0.0.1:8080"
 API="$BASE_URL/api/v1"
 
 # Test counters
@@ -38,11 +38,11 @@ CATEGORY_ID=""
 NEW_CAT_ID=""
 AI_DISABLED=false
 TEST_EMAIL="testuser_$(date +%s)@swiftlead.test"
-TEST_PASSWORD="TestPass123!@"
+TEST_PASSWORD="${TEST_PASSWORD:?use a disposable test password}"
 
-# Admin credentials (from seed migration 010_seed_admin.sql)
-ADMIN_EMAIL="admin@swiftlead.id"
-ADMIN_PASSWORD="admin123"
+# Admin credentials (explicitly provisioned locally)
+ADMIN_EMAIL="${ADMIN_EMAIL:?use a disposable local admin}"
+ADMIN_PASSWORD="${ADMIN_PASSWORD:?use a disposable local admin}"
 
 # ================================================================
 # Helper Functions

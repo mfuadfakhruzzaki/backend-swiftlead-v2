@@ -131,7 +131,6 @@ jobs:
             cd /opt/swiftlet
             docker-compose -f docker-compose.prod.yml pull backend
             docker-compose -f docker-compose.prod.yml up -d backend
-            docker system prune -f
 
   # ===================
   # Deploy to Production
@@ -153,7 +152,6 @@ jobs:
             cd /opt/swiftlet
             docker-compose -f docker-compose.prod.yml pull backend
             docker-compose -f docker-compose.prod.yml up -d backend
-            docker system prune -f
 
       - name: Notify deployment
         uses: slackapi/slack-github-action@v1.24.0

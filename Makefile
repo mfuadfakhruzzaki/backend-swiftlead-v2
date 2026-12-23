@@ -1,4 +1,4 @@
-.PHONY: build run dev test cover lint clean migrate docker-up docker-down docker-prod
+.PHONY: build run dev test test-race cover lint clean migrate docker-up docker-down docker-prod
 
 # Build
 build:
@@ -40,32 +40,29 @@ migrate:
 
 # Docker (Development)
 docker-up:
-	docker-compose up -d
+	docker compose up -d
 
 docker-down:
-	docker-compose down
+	docker compose down
 
 docker-build:
-	docker-compose build
+	docker compose build
 
 docker-logs:
-	docker-compose logs -f backend
-
-docker-reset:
-	docker-compose down -v && docker-compose up -d
+	docker compose logs -f backend
 
 # Docker (Production)
 docker-prod-up:
-	docker-compose -f docker-compose.prod.yml up -d
+	docker compose -f docker-compose.prod.yml up -d
 
 docker-prod-down:
-	docker-compose -f docker-compose.prod.yml down
+	docker compose -f docker-compose.prod.yml down
 
 docker-prod-logs:
-	docker-compose -f docker-compose.prod.yml logs -f
+	docker compose -f docker-compose.prod.yml logs -f
 
 docker-prod-pull:
-	docker-compose -f docker-compose.prod.yml pull
+	docker compose -f docker-compose.prod.yml pull
 
 # Build for production
 build-prod:
@@ -108,7 +105,6 @@ help:
 	@echo "Docker (Dev):"
 	@echo "  make docker-up     - Start Docker services"
 	@echo "  make docker-down   - Stop Docker services"
-	@echo "  make docker-reset  - Reset (remove volumes)"
 	@echo ""
 	@echo "Docker (Prod):"
 	@echo "  make docker-prod-up    - Start production"

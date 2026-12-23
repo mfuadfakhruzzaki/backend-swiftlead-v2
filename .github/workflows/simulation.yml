@@ -1,0 +1,56 @@
+name: Isolated simulation
+on:
+  push:
+    branches: ['audit/**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.test.yml
+      COMPOSE_PROJECT_NAME: swiftlead-ci
+      API_PORT: '41808'
+      SIMULATION: isolated-compose
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          go mod verify
+          go vet ./...
+          go test -race -coverprofile=coverage.out ./...
+          go build -o "$RUNNER_TEMP/api" ./cmd/api
+          pip install paho-mqtt==2.1.0 requests==2.32.5 websockets==15.0.1
+      - name: Disposable credentials
+        run: |
+          for key in DB JWT MQTT; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            printf 'SERVICE_PASSWORD_64_%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
+          done
+      - name: Cold start and functional tests
+        run: |
+          docker compose -f docker-compose.coolify.yml config -q
+          docker compose config -q
+          docker compose up -d --build --wait --wait-timeout 150
+          sql() { docker compose exec -T db psql -U swiftlead -d swiftlead -Atc "$1"; }
+          test "$(sql 'SELECT count(*) FROM users')" = 0
+          test "$(sql 'SELECT count(*) FROM schema_migrations')" = 11
+          docker compose run --rm --no-deps backend -migrate
+          test "$(sql 'SELECT count(*) FROM schema_migrations')" = 11
+          python -I scripts/simulation.py
+      - if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --tail=60 backend broker | grep -Ei 'error|failed|migration|panic|subscription|connected|listening' || true
+      - if: always()
+        run: docker compose down

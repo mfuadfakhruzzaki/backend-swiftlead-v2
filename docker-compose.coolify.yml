@@ -1,0 +1,77 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      ENV: production
+      POSTGRES_DSN: postgres://swiftlead:${SERVICE_PASSWORD_64_DB}@db:5432/swiftlead?sslmode=disable
+      JWT_SECRET: ${SERVICE_PASSWORD_64_JWT}
+      MQTT_BROKER: tcp://broker:1883
+      MQTT_CLIENT_ID: swiftlead-lab-api
+      MQTT_USERNAME: swiftlead
+      MQTT_PASSWORD: ${SERVICE_PASSWORD_64_MQTT}
+      AI_ENGINE_ENABLED: "false"
+      CORS_ALLOWED_ORIGINS: http://localhost:8080
+    depends_on:
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/ready"]
+      interval: 15s
+      timeout: 4s
+      start_period: 20s
+      retries: 4
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 384m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+  db:
+    image: timescale/timescaledb:2.19.3-pg16
+    environment:
+      POSTGRES_USER: swiftlead
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_64_DB}
+      POSTGRES_DB: swiftlead
+      NO_TS_TUNE: "true"
+    volumes:
+      - swiftlead-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "swiftlead", "-d", "swiftlead"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+    cpus: 1.5
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+  broker:
+    build:
+      context: .
+      dockerfile: docker/mosquitto/Dockerfile
+    environment:
+      MQTT_PASSWORD: ${SERVICE_PASSWORD_64_MQTT}
+    healthcheck:
+      test: ["CMD-SHELL", 'mosquitto_pub -h 127.0.0.1 -u swiftlead -P "$$MQTT_PASSWORD" -t lab/health -m ready -q 1']
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+volumes:
+  swiftlead-pg:
